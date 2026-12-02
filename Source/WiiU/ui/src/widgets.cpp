@@ -170,7 +170,7 @@ void OptionRow::draw(const DrawContext &ctx, bool focused) const {
     const std::string value = options_.empty() ? std::string() : options_[static_cast<std::size_t>(index_)];
     const std::string shown = focused ? "< " + value + " >" : value;
     ctx.text.draw(kFaceLabel, bounds.x + bounds.w - kRowPadX, textTop(ctx, kFaceLabel, bounds), shown,
-                  withAlpha(p.accent, ctx.alpha), TextAlign::kRight);
+                  withAlpha(p.accentValue, ctx.alpha), TextAlign::kRight);
     drawFocusRing(ctx, bounds, focused ? t : 0.0f);
 }
 

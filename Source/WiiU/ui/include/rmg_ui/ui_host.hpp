@@ -34,6 +34,12 @@ class UiHost {
     virtual void onExit() = 0;
     // Optional sound hook. The default does nothing.
     virtual void onUiSound(UiSound sound) { (void)sound; }
+
+    /**
+     * GL texture holding the last emulated frame, drawn as the in-game menu backdrop. Return 0 when none is
+     * available; the menu then draws over a solid dim background. The texture must stay valid while menus are open.
+     */
+    virtual unsigned int gameFrameTexture() const { return 0; }
 };
 
 }  // namespace rmg_ui

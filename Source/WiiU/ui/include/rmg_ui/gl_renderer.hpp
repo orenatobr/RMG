@@ -42,12 +42,16 @@ class GlRenderer {
     // Uploads RGBA8 pixels into the atlas at (x, y). Row stride is width * 4 bytes.
     bool uploadAtlas(int x, int y, int width, int height, const uint8_t *rgba);
 
-    // Copies the default framebuffer (pixelWidth x pixelHeight) into a new RGBA8 texture. Returns 0 on failure.
-    // Caller owns the texture and must release it with releaseTexture().
-    GLuint captureDefaultFramebuffer(int pixelWidth, int pixelHeight);
-    void releaseTexture(GLuint texture);
-    // Draws a texture made by captureDefaultFramebuffer() over the whole canvas.
+    // Draws an RGBA8 texture over the whole canvas. The texture's row 0 is its bottom edge (GL convention).
     void drawFramebufferCopy(GLuint texture);
+
+    // Framebuffer the next frames render into. 0 selects the default framebuffer (the TV).
+    void setRenderTarget(GLuint framebuffer);
+    // true (default): attribute pointers are re-specified before every submit. false: they are set once at init
+    // and submits only bind the VAO and VBO. Used for the crash A/B; see the report.
+    void setPerSubmitAttribs(bool enabled);
+    // Logs every flush's vertex layout through OSReport. Debugging only.
+    void setTrace(bool enabled);
 
     void drawSolid(const Rect &r, const Color &c);
     void drawTriangle(float x0, float y0, float x1, float y1, float x2, float y2, const Color &c);
@@ -65,11 +69,28 @@ class GlRenderer {
         float x, y, u, v, r, g, b, a;
     };
 
-    void flush();
-    void applyClip();
+    // One draw of consecutive quads that share a texture and clip rectangle.
+    struct Run {
+        std::size_t firstQuad = 0;
+        std::size_t quadCount = 0;
+        GLuint texture = 0;
+        bool clipActive = false;
+        Rect clip;
+    };
+
+    // Uploads everything queued since the last submit into one ring slot and draws it run by run.
+    void submit();
+    // Opens a new run when the texture or the clip changed. Call before adding each quad.
+    void ensureRun();
+    // Binds ring slot `slot` (VAO, VBO) and re-specifies every attribute from kUiVertexLayout. Called before each
+    // draw so the renderer never depends on attribute state left behind by the emulator core or an earlier draw.
+    void bindVertexState(std::size_t slot);
+    void applyClip(const Run &run);
     void pushQuad(const Rect &dst, const UvRect &uv, const Color &c);
 
     static constexpr std::size_t kMaxQuads = 4096;
+    // Each submit uses the next VBO of this ring. A slot is reused only after kRingSize submits.
+    static constexpr std::size_t kRingSize = 8;
 
     bool ready_ = false;
     int atlasWidth_ = 0;
@@ -79,16 +100,23 @@ class GlRenderer {
     int pixelWidth_ = 0;
     int pixelHeight_ = 0;
     GLuint program_ = 0;
-    GLuint vao_ = 0;
-    GLuint vbo_ = 0;
+    GLuint vao_[kRingSize] = {};
+    GLuint vbo_[kRingSize] = {};
+    std::size_t ringNext_ = 0;
     GLuint ibo_ = 0;
     std::size_t quadCount_ = 0;
     GLuint atlas_ = 0;
+    GLuint target_ = 0;
+    bool trace_ = false;
+    bool perSubmitAttribs_ = true;
     GLint uScreen_ = -1;
     GLint uTex_ = -1;
     bool clipActive_ = false;
     Rect clip_;
     std::vector<Vertex> vertices_;
+    std::vector<Run> runs_;
+    GLuint activeTexture_ = 0;
+    std::size_t submitsThisFrame_ = 0;
 };
 
 }  // namespace rmg_ui

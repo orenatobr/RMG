@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <sstream>
 #include <utility>
+#include <vector>
 
 #include <coreinit/debug.h>
 #include <gl/gl.h>
@@ -102,7 +104,6 @@ bool App::init(int pixelWidth, int pixelHeight) {
 
 void App::shutdown() {
     if (!ready_) return;
-    releaseSnapshot();
     stack_.clear();
     dialog_.reset();
     gl_.shutdown();
@@ -111,19 +112,18 @@ void App::shutdown() {
 
 void App::setOverlay(bool overlay) {
     overlay_ = overlay;
-    if (!overlay_) releaseSnapshot();
-}
-
-void App::releaseSnapshot() {
-    gl_.releaseTexture(snapshot_);
-    snapshot_ = 0;
-    snapshotPending_ = false;
 }
 
 void App::setFramebufferSize(int pixelWidth, int pixelHeight) {
     pixelWidth_ = std::max(1, pixelWidth);
     pixelHeight_ = std::max(1, pixelHeight);
 }
+
+void App::setRenderTarget(GLuint framebuffer) { gl_.setRenderTarget(framebuffer); }
+
+void App::setRendererTrace(bool enabled) { gl_.setTrace(enabled); }
+
+void App::setRendererPerSubmitAttribs(bool enabled) { gl_.setPerSubmitAttribs(enabled); }
 
 void App::reloadSettings() {
     const int accent = std::clamp(settings_.getInt(settings_keys::kMenuAccent, 0), 0,
@@ -179,6 +179,7 @@ void App::replaceWith(ScreenId id, int arg) {
 void App::setRoot(ScreenId id, int arg) {
     deferred_.push_back([this, id, arg]() {
         stack_.clear();
+        dialog_.reset();
         overlay_ = false;
         stack_.push_back(makeScreenFor(id, arg));
         stack_.back()->bind(*this);
@@ -197,9 +198,6 @@ void App::openInGameMenu() {
         stack_.clear();
         overlay_ = true;
         inGame_ = true;
-        // Snapshot the game frame once; it is taken at the start of the next frame() call.
-        releaseSnapshot();
-        snapshotPending_ = true;
         stack_.push_back(makeScreenFor(ScreenId::kInGame, 0));
         stack_.back()->bind(*this);
         stack_.back()->build(*this);
@@ -209,7 +207,6 @@ void App::openInGameMenu() {
 void App::resumeGame() {
     deferred_.push_back([this]() {
         stack_.clear();
-        releaseSnapshot();
     });
 }
 
@@ -218,7 +215,6 @@ void App::returnToMainMenu() {
         stack_.clear();
         overlay_ = false;
         inGame_ = false;
-        releaseSnapshot();
         stack_.push_back(makeScreenFor(ScreenId::kMainMenu, 0));
         stack_.back()->bind(*this);
         stack_.back()->build(*this);
@@ -236,6 +232,35 @@ void App::applyDeferred() {
 // ---- Dialogs and notifications ----
 
 namespace {
+// Splits message into at most maxLines lines that fit maxWidth. Words that do not fit go to the next line; the
+// last allowed line is truncated with "..." through TextRenderer::fit().
+std::vector<std::string> wrapLines(const TextRenderer &text, FontFaceId face, const std::string &message,
+                                   float maxWidth, std::size_t maxLines) {
+    std::vector<std::string> lines;
+    std::string current;
+    std::istringstream words(message);
+    std::string word;
+    while (words >> word) {
+        const std::string candidate = current.empty() ? word : current + " " + word;
+        if (current.empty() || text.width(face, candidate) <= maxWidth) {
+            current = candidate;
+        } else {
+            lines.push_back(current);
+            current = word;
+        }
+    }
+    if (!current.empty()) lines.push_back(current);
+    if (lines.size() > maxLines) {
+        // Merge the overflow into the last allowed line before truncating it.
+        std::string rest;
+        for (std::size_t i = maxLines - 1; i < lines.size(); ++i) rest += (rest.empty() ? "" : " ") + lines[i];
+        lines.resize(maxLines);
+        lines.back() = rest;
+    }
+    for (std::string &line : lines) line = text.fit(face, line, maxWidth);
+    return lines;
+}
+
 constexpr float kDialogX = 340.0f;
 constexpr float kDialogY = 210.0f;
 constexpr float kDialogW = 600.0f;
@@ -390,10 +415,6 @@ void App::frame(const InputState &input, float dt) {
     // Nothing to show over the game: skip the GL work entirely so the emulator keeps the framebuffer.
     const bool hudOnly = overlay_ && stack_.empty() && !dialog_;
     if (hudOnly && toasts_.empty()) return;
-    if (overlay_ && snapshotPending_) {
-        snapshotPending_ = false;
-        snapshot_ = gl_.captureDefaultFramebuffer(pixelWidth_, pixelHeight_);
-    }
     draw(dt);
 }
 
@@ -404,14 +425,13 @@ void App::draw(float dt) {
     if (overlay_) {
         const bool menuOpen = !stack_.empty() || dialog_;
         if (menuOpen) {
-            if (snapshot_ != 0) {
-                // Dim the frozen game frame. Redrawing the copy first keeps the scrim from stacking.
-                gl_.drawFramebufferCopy(snapshot_);
+            // The backdrop is the last emulated frame, supplied by the host. Without one, a solid dim background.
+            const unsigned int gameFrame = host_.gameFrameTexture();
+            if (gameFrame != 0) {
+                gl_.drawFramebufferCopy(gameFrame);
                 fillRect(gl_, Rect{0.0f, 0.0f, kCanvasWidth, kCanvasHeight}, palette_.scrim);
             } else {
-                const Color bg = palette_.background;
-                glClearColor(bg.r, bg.g, bg.b, 1.0f);
-                glClear(GL_COLOR_BUFFER_BIT);
+                fillRect(gl_, Rect{0.0f, 0.0f, kCanvasWidth, kCanvasHeight}, palette_.background);
             }
         }
     } else {
@@ -439,9 +459,13 @@ void App::drawDialog(const DrawContext &ctx) const {
     }
     ctx.text.draw(kFaceTitle, panel.x + panel.w * 0.5f, panel.y + 32.0f, d.title, withAlpha(p.text, ctx.alpha),
                   TextAlign::kCenter);
-    const std::string message = ctx.text.fit(kFaceBody, d.message, panel.w - 80.0f);
-    ctx.text.draw(kFaceBody, panel.x + panel.w * 0.5f, panel.y + 128.0f, message, withAlpha(p.textMuted, ctx.alpha),
-                  TextAlign::kCenter);
+    // Two message lines fit above the buttons (they start at panel.y + kDialogH - 90).
+    const float lineH = ctx.text.lineHeight(kFaceBody);
+    const std::vector<std::string> lines = wrapLines(ctx.text, kFaceBody, d.message, panel.w - 80.0f, 2);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        ctx.text.draw(kFaceBody, panel.x + panel.w * 0.5f, panel.y + 116.0f + static_cast<float>(i) * lineH,
+                      lines[i], withAlpha(p.textMuted, ctx.alpha), TextAlign::kCenter);
+    }
     for (std::size_t i = 0; i < d.buttons.size(); ++i) {
         d.buttons[i]->draw(ctx, static_cast<int>(i) == d.focus);
     }

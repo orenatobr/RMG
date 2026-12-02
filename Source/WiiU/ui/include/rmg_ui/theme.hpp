@@ -33,6 +33,7 @@ struct Palette {
     Color textMuted;      // Secondary text, at least 4.5:1 on surface.
     Color focus;          // Focus ring, at least 3:1 against surface.
     Color accent;         // Accent fill for focused controls and progress.
+    Color accentValue;    // Accent used as text (option values): at least 4.5:1 on surfaceRaised.
     Color accentText;     // Text drawn on top of accent.
     Color n64Red;
     Color n64Blue;

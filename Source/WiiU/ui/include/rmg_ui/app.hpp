@@ -45,6 +45,12 @@ class App {
     void setOverlay(bool overlay);
     bool overlay() const { return overlay_; }
 
+    // Offscreen target for the next frames (0 = default framebuffer). Used by the demo to read frames back.
+    void setRenderTarget(GLuint framebuffer);
+    // Logs every draw's vertex layout through OSReport (debugging only).
+    void setRendererTrace(bool enabled);
+    void setRendererPerSubmitAttribs(bool enabled);
+
     // Advances the UI by dt seconds with the given input and draws one frame.
     // Sets the full GL state it needs first, so the emulator's state changes do not matter.
     void frame(const InputState &input, float dt);
@@ -104,7 +110,6 @@ class App {
     };
 
     void applyDeferred();
-    void releaseSnapshot();
     void routeTouch(float x, float y);
     void updateDialog(float dt);
     void draw(float dt);
@@ -123,8 +128,6 @@ class App {
     bool reducedMotion_ = false;
     bool overlay_ = false;
     bool inGame_ = false;
-    GLuint snapshot_ = 0;          // Framebuffer copy used as the menu backdrop in overlay mode.
-    bool snapshotPending_ = false;
     bool ready_ = false;
     int pixelWidth_ = 0;
     int pixelHeight_ = 0;

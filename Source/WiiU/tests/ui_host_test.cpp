@@ -9,6 +9,7 @@
 #include "rmg_ui/input_script.hpp"
 #include "rmg_ui/memory_settings_store.hpp"
 #include "rmg_ui/rom_list.hpp"
+#include "rmg_ui/vertex_layout.hpp"
 
 namespace {
 
@@ -70,12 +71,33 @@ void testRomListing() {
     std::puts("rom listing: ok");
 }
 
+// Every attribute the renderer sends must be one gx2gl can translate, and the stride must cover all attributes.
+void testVertexLayout() {
+    std::size_t end = 0;
+    for (const rmg_ui::VertexAttribLayout &attrib : rmg_ui::kUiVertexLayout) {
+        assert(rmg_ui::isGx2glSupportedAttrib(attrib));
+        assert(attrib.offset + static_cast<std::size_t>(attrib.components) * sizeof(float) <= rmg_ui::kUiVertexStride);
+        if (attrib.offset + 4 > end) end = attrib.offset + 4;
+    }
+    assert(end <= rmg_ui::kUiVertexStride);
+
+    // Shapes gx2gl rejects: 3 components for byte and short types, and 0 or 5 components.
+    assert(!rmg_ui::isGx2glSupportedAttrib({0, 3, rmg_ui::VertexComponentType::kUnsignedByte, true, 0}));
+    assert(!rmg_ui::isGx2glSupportedAttrib({0, 3, rmg_ui::VertexComponentType::kUnsignedShort, false, 0}));
+    assert(!rmg_ui::isGx2glSupportedAttrib({0, 0, rmg_ui::VertexComponentType::kFloat, false, 0}));
+    assert(!rmg_ui::isGx2glSupportedAttrib({0, 5, rmg_ui::VertexComponentType::kFloat, false, 0}));
+    assert(rmg_ui::isGx2glSupportedAttrib({0, 3, rmg_ui::VertexComponentType::kFloat, false, 0}));
+    assert(rmg_ui::isGx2glSupportedAttrib({0, 4, rmg_ui::VertexComponentType::kUnsignedByte, true, 0}));
+    std::puts("vertex layout: ok");
+}
+
 }  // namespace
 
 int main() {
     testSettingsStore();
     testScriptParser();
     testRomListing();
+    testVertexLayout();
     std::puts("ui host tests: all passed");
     return 0;
 }

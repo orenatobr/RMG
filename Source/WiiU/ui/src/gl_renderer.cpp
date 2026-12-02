@@ -1,12 +1,18 @@
 // Implementation of the batched GL 3.3 renderer. See gl_renderer.hpp.
 #include "rmg_ui/gl_renderer.hpp"
 
+#include "rmg_ui/vertex_layout.hpp"
+
 #include <algorithm>
+#include <iterator>
 
 #include <coreinit/debug.h>
 
 namespace rmg_ui {
 namespace {
+
+// Attribute slots the context exposes to the renderer. Slots above the layout are disabled every flush.
+constexpr GLuint kMaxVertexAttribs = 16;
 
 // Logs through OSReport, the console debug channel used by the rest of the port.
 #define RMG_UI_LOG(...) OSReport("[rmgui] " __VA_ARGS__)
@@ -35,6 +41,13 @@ void main() {
     oColor = texture(uTex, vUv) * vColor;
 }
 )";
+
+// Logs and clears every pending GL error, tagged with the step that raised it.
+void reportGlErrors(const char *where) {
+    for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError()) {
+        RMG_UI_LOG("%s: glError=0x%x\n", where, error);
+    }
+}
 
 // Compiles and links the program. Returns 0 on failure and logs the driver message.
 GLuint buildProgram() {
@@ -81,23 +94,9 @@ bool GlRenderer::init(int atlasWidth, int atlasHeight) {
     if (program_ == 0) return false;
     uScreen_ = glGetUniformLocation(program_, "uScreen");
     uTex_ = glGetUniformLocation(program_, "uTex");
+    reportGlErrors("renderer: program");
 
-    glGenVertexArrays(1, &vao_);
-    glBindVertexArray(vao_);
-    glGenBuffers(1, &vbo_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    // One allocation for the lifetime of the renderer. gx2gl reallocates GX2 storage on every
-    // glBufferData, which is slow and leaves the attribute bound to a briefly invalid buffer.
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(kMaxQuads * 4 * sizeof(Vertex)), nullptr, GL_STREAM_DRAW);
-    const GLsizei stride = sizeof(Vertex);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(0));
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(2 * sizeof(float)));
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void *>(4 * sizeof(float)));
-    glEnableVertexAttribArray(0);
-    glEnableVertexAttribArray(1);
-    glEnableVertexAttribArray(2);
-
-    // Index pattern: two triangles per quad, shared across frames.
+    // Index pattern: two triangles per quad, shared by every ring slot.
     std::vector<uint16_t> indices(kMaxQuads * 6);
     for (std::size_t q = 0; q < kMaxQuads; ++q) {
         const uint16_t base = static_cast<uint16_t>(q * 4);
@@ -110,9 +109,23 @@ bool GlRenderer::init(int atlasWidth, int atlasHeight) {
         indices[i + 5] = base + 3;
     }
     glGenBuffers(1, &ibo_);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(uint16_t)),
-                 indices.data(), GL_STATIC_DRAW);
+
+    // One VAO and one VBO per ring slot, allocated once. The VAO records the attribute layout and the index buffer.
+    // gx2gl only accepts a GL_ELEMENT_ARRAY_BUFFER binding while a VAO is bound, so the index buffer is set up here.
+    for (std::size_t slot = 0; slot < kRingSize; ++slot) {
+        glGenVertexArrays(1, &vao_[slot]);
+        glBindVertexArray(vao_[slot]);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
+        if (slot == 0) {
+            glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(uint16_t)),
+                         indices.data(), GL_STATIC_DRAW);
+        }
+        glGenBuffers(1, &vbo_[slot]);
+        glBindBuffer(GL_ARRAY_BUFFER, vbo_[slot]);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(kMaxQuads * 4 * sizeof(Vertex)), nullptr, GL_STREAM_DRAW);
+        bindVertexState(slot);
+    }
+    reportGlErrors("renderer: vertex ring and index buffer");
 
     glGenTextures(1, &atlas_);
     glBindTexture(GL_TEXTURE_2D, atlas_);
@@ -128,13 +141,14 @@ bool GlRenderer::init(int atlasWidth, int atlasHeight) {
     // Reserved opaque white texel for solid fills.
     const uint8_t white[4] = {255, 255, 255, 255};
     glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, white);
+    reportGlErrors("renderer: atlas");
 
     glBindVertexArray(0);
     glBindTexture(GL_TEXTURE_2D, 0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     vertices_.reserve(kMaxQuads * 4);
     ready_ = true;
-    RMG_UI_LOG("renderer ready, atlas %dx%d, glError=0x%x\n", atlasWidth, atlasHeight, glGetError());
+    RMG_UI_LOG("renderer ready, atlas %dx%d\n", atlasWidth, atlasHeight);
     return true;
 }
 
@@ -142,11 +156,15 @@ void GlRenderer::shutdown() {
     if (!ready_) return;
     glDeleteTextures(1, &atlas_);
     glDeleteBuffers(1, &ibo_);
-    glDeleteBuffers(1, &vbo_);
-    glDeleteVertexArrays(1, &vao_);
+    glDeleteBuffers(static_cast<GLsizei>(kRingSize), vbo_);
+    glDeleteVertexArrays(static_cast<GLsizei>(kRingSize), vao_);
     glDeleteProgram(program_);
-    atlas_ = ibo_ = vbo_ = vao_ = program_ = 0;
+    atlas_ = ibo_ = program_ = 0;
+    std::fill(std::begin(vbo_), std::end(vbo_), 0u);
+    std::fill(std::begin(vao_), std::end(vao_), 0u);
+    ringNext_ = 0;
     vertices_.clear();
+    runs_.clear();
     ready_ = false;
 }
 
@@ -167,11 +185,14 @@ void GlRenderer::beginFrame(int canvasWidth, int canvasHeight, int pixelWidth, i
     pixelWidth_ = pixelWidth;
     pixelHeight_ = pixelHeight;
     vertices_.clear();
+    runs_.clear();
     quadCount_ = 0;
     clipActive_ = false;
+    activeTexture_ = atlas_;
+    submitsThisFrame_ = 0;
 
     // Re-establish all state: the emulator core may have changed any of it.
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindFramebuffer(GL_FRAMEBUFFER, target_);
     glViewport(0, 0, pixelWidth, pixelHeight);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
@@ -181,9 +202,6 @@ void GlRenderer::beginFrame(int canvasWidth, int canvasHeight, int pixelWidth, i
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(program_);
-    glBindVertexArray(vao_);
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_);
     glUniform1i(uTex_, 0);
@@ -192,7 +210,8 @@ void GlRenderer::beginFrame(int canvasWidth, int canvasHeight, int pixelWidth, i
 
 void GlRenderer::endFrame() {
     if (!ready_) return;
-    flush();
+    submit();
+    if (trace_) RMG_UI_LOG("trace frame submits=%u\n", static_cast<unsigned>(submitsThisFrame_));
     glDisable(GL_SCISSOR_TEST);
     glBindVertexArray(0);
 }
@@ -209,41 +228,20 @@ void GlRenderer::drawTexture(const Rect &dst, const UvRect &uv, const Color &tin
     pushQuad(dst, uv, tint);
 }
 
-GLuint GlRenderer::captureDefaultFramebuffer(int pixelWidth, int pixelHeight) {
-    if (!ready_ || pixelWidth <= 0 || pixelHeight <= 0) return 0;
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    GLuint texture = 0;
-    glGenTextures(1, &texture);
-    glBindTexture(GL_TEXTURE_2D, texture);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 0, 0, pixelWidth, pixelHeight, 0);
-    const GLenum error = glGetError();
-    glBindTexture(GL_TEXTURE_2D, atlas_);
-    if (error != GL_NO_ERROR) {
-        RMG_UI_LOG("framebuffer capture failed, glError=0x%x\n", error);
-        glDeleteTextures(1, &texture);
-        return 0;
-    }
-    return texture;
-}
+void GlRenderer::setRenderTarget(GLuint framebuffer) { target_ = framebuffer; }
 
-void GlRenderer::releaseTexture(GLuint texture) {
-    if (texture != 0) glDeleteTextures(1, &texture);
-}
+void GlRenderer::setTrace(bool enabled) { trace_ = enabled; }
+
+void GlRenderer::setPerSubmitAttribs(bool enabled) { perSubmitAttribs_ = enabled; }
 
 void GlRenderer::drawFramebufferCopy(GLuint texture) {
     if (!ready_ || texture == 0) return;
-    flush();
-    glBindTexture(GL_TEXTURE_2D, texture);
     // Copies have a bottom-left origin, so the top of the canvas samples v = 1.
     const UvRect uv{0.0f, 1.0f, 1.0f, 0.0f};
+    activeTexture_ = texture;
     pushQuad(Rect{0.0f, 0.0f, static_cast<float>(canvasWidth_), static_cast<float>(canvasHeight_)}, uv,
              Color{1.0f, 1.0f, 1.0f, 1.0f});
-    flush();
-    glBindTexture(GL_TEXTURE_2D, atlas_);
+    activeTexture_ = atlas_;
 }
 
 void GlRenderer::drawTriangle(float x0, float y0, float x1, float y1, float x2, float y2, const Color &c) {
@@ -251,7 +249,8 @@ void GlRenderer::drawTriangle(float x0, float y0, float x1, float y1, float x2, 
     if (!ready_) return;
     const float u = 0.5f / static_cast<float>(atlasWidth_);
     const float v = 0.5f / static_cast<float>(atlasHeight_);
-    if (quadCount_ >= kMaxQuads) flush();
+    if (quadCount_ >= kMaxQuads) submit();
+    ensureRun();
     const Vertex verts[4] = {
         {x0, y0, u, v, c.r, c.g, c.b, c.a},
         {x1, y1, u, v, c.r, c.g, c.b, c.a},
@@ -260,35 +259,51 @@ void GlRenderer::drawTriangle(float x0, float y0, float x1, float y1, float x2, 
     };
     vertices_.insert(vertices_.end(), verts, verts + 4);
     ++quadCount_;
+    ++runs_.back().quadCount;
 }
 
 void GlRenderer::setClip(const Rect &r) {
     if (!ready_) return;
-    flush();
     clip_ = r;
     clipActive_ = r.w > 0.0f && r.h > 0.0f;
-    applyClip();
 }
 
-void GlRenderer::applyClip() {
-    if (!clipActive_) {
+void GlRenderer::ensureRun() {
+    if (!runs_.empty()) {
+        const Run &last = runs_.back();
+        const bool sameClip = last.clipActive == clipActive_ &&
+                              (!clipActive_ || (last.clip.x == clip_.x && last.clip.y == clip_.y &&
+                                                last.clip.w == clip_.w && last.clip.h == clip_.h));
+        if (last.texture == activeTexture_ && sameClip) return;
+    }
+    Run run;
+    run.firstQuad = quadCount_;
+    run.texture = activeTexture_;
+    run.clipActive = clipActive_;
+    run.clip = clip_;
+    runs_.push_back(run);
+}
+
+void GlRenderer::applyClip(const Run &run) {
+    if (!run.clipActive) {
         glDisable(GL_SCISSOR_TEST);
         return;
     }
     // GL scissor uses a bottom-left origin in pixels; the clip is in canvas units.
     const float sx = static_cast<float>(pixelWidth_) / static_cast<float>(canvasWidth_);
     const float sy = static_cast<float>(pixelHeight_) / static_cast<float>(canvasHeight_);
-    const int x = std::max(0, static_cast<int>(clip_.x * sx));
-    const int w = static_cast<int>(clip_.w * sx);
-    const int h = static_cast<int>(clip_.h * sy);
-    const int y = std::max(0, pixelHeight_ - static_cast<int>(clip_.y * sy) - h);
+    const int x = std::max(0, static_cast<int>(run.clip.x * sx));
+    const int w = static_cast<int>(run.clip.w * sx);
+    const int h = static_cast<int>(run.clip.h * sy);
+    const int y = std::max(0, pixelHeight_ - static_cast<int>(run.clip.y * sy) - h);
     glEnable(GL_SCISSOR_TEST);
     glScissor(x, y, w, h);
 }
 
 void GlRenderer::pushQuad(const Rect &dst, const UvRect &uv, const Color &c) {
     if (!ready_) return;
-    if (quadCount_ >= kMaxQuads) flush();
+    if (quadCount_ >= kMaxQuads) submit();
+    ensureRun();
     const float x0 = dst.x;
     const float y0 = dst.y;
     const float x1 = dst.x + dst.w;
@@ -301,17 +316,85 @@ void GlRenderer::pushQuad(const Rect &dst, const UvRect &uv, const Color &c) {
     };
     vertices_.insert(vertices_.end(), v, v + 4);
     ++quadCount_;
+    ++runs_.back().quadCount;
 }
 
-void GlRenderer::flush() {
+void GlRenderer::bindVertexState(std::size_t slot) {
+    glBindVertexArray(vao_[slot]);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_[slot]);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ibo_);
+    static_assert(sizeof(Vertex) == kUiVertexStride, "Vertex must match kUiVertexLayout");
+    // Every attribute the layout does not use is disabled, so no stale array from an earlier draw can reach gx2gl.
+    for (GLuint location = 0; location < kMaxVertexAttribs; ++location) {
+        bool used = false;
+        for (const VertexAttribLayout &attrib : kUiVertexLayout) used = used || attrib.location == location;
+        if (!used) glDisableVertexAttribArray(location);
+    }
+    for (const VertexAttribLayout &attrib : kUiVertexLayout) {
+        const GLenum type = attrib.type == VertexComponentType::kFloat ? GL_FLOAT
+                            : attrib.type == VertexComponentType::kUnsignedByte ? GL_UNSIGNED_BYTE
+                                                                                : GL_UNSIGNED_SHORT;
+        glVertexAttribPointer(attrib.location, attrib.components, type, attrib.normalized ? GL_TRUE : GL_FALSE,
+                              static_cast<GLsizei>(kUiVertexStride), reinterpret_cast<const void *>(attrib.offset));
+        glEnableVertexAttribArray(attrib.location);
+    }
+}
+
+void GlRenderer::submit() {
     if (quadCount_ == 0) return;
-    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    // Orphan the previous storage so the GPU never waits on the frame in flight.
+    const std::size_t slot = ringNext_;
+    ringNext_ = (ringNext_ + 1) % kRingSize;
+    if (perSubmitAttribs_) {
+        bindVertexState(slot);
+    } else {
+        glBindVertexArray(vao_[slot]);
+    }
+    if (trace_) {
+        GLint program = 0;
+        glGetIntegerv(GL_CURRENT_PROGRAM, &program);
+        RMG_UI_LOG("trace submit slot=%u vao=%u vbo=%u ibo=%u program=%d quads=%u runs=%u target=%u\n",
+                   static_cast<unsigned>(slot), static_cast<unsigned>(vao_[slot]), static_cast<unsigned>(vbo_[slot]),
+                   static_cast<unsigned>(ibo_), program, static_cast<unsigned>(quadCount_),
+                   static_cast<unsigned>(runs_.size()), static_cast<unsigned>(target_));
+        for (const VertexAttribLayout &attrib : kUiVertexLayout) {
+            RMG_UI_LOG("trace  attrib loc=%u comps=%d type=%d norm=%d offset=%u stride=%u\n", attrib.location,
+                       attrib.components, static_cast<int>(attrib.type), attrib.normalized ? 1 : 0,
+                       static_cast<unsigned>(attrib.offset), static_cast<unsigned>(kUiVertexStride));
+        }
+    }
+    if (trace_) {
+        // What gx2gl sees for every attribute slot at draw time, not what the renderer intended.
+        for (GLuint location = 0; location < kMaxVertexAttribs; ++location) {
+            GLint enabled = 0;
+            GLint type = 0;
+            GLint size = 0;
+            GLint normalized = 0;
+            GLint integer = 0;
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_ENABLED, &enabled);
+            if (enabled == 0) continue;
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_TYPE, &type);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_SIZE, &size);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_NORMALIZED, &normalized);
+            glGetVertexAttribiv(location, GL_VERTEX_ATTRIB_ARRAY_INTEGER, &integer);
+            RMG_UI_LOG("trace  gx2gl loc=%u type=0x%x size=%d norm=%d int=%d\n", static_cast<unsigned>(location),
+                       static_cast<unsigned>(type), size, normalized, integer);
+        }
+    }
+    // glBufferData (not SubData): gx2gl's SubData path is the one that crashed on device (see README). One upload
+    // per submit, then one draw per run.
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_[slot]);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices_.size() * sizeof(Vertex)), vertices_.data(),
                  GL_STREAM_DRAW);
-    glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(quadCount_ * 6), GL_UNSIGNED_SHORT,
-                   reinterpret_cast<const void *>(0));
+    for (const Run &run : runs_) {
+        applyClip(run);
+        glBindTexture(GL_TEXTURE_2D, run.texture);
+        glDrawElements(GL_TRIANGLES, static_cast<GLsizei>(run.quadCount * 6), GL_UNSIGNED_SHORT,
+                       reinterpret_cast<const void *>(run.firstQuad * 6 * sizeof(uint16_t)));
+    }
+    glBindTexture(GL_TEXTURE_2D, atlas_);
+    ++submitsThisFrame_;
     vertices_.clear();
+    runs_.clear();
     quadCount_ = 0;
 }
 

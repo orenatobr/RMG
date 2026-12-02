@@ -3,6 +3,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -26,9 +27,44 @@ constexpr char kRomSubdir[] = "/rmg/ui_test_roms";
 constexpr char kScriptSubdir[] = "/rmg/ui_test/script.txt";
 constexpr double kFrameReportEvery = 120.0;
 
+// Writes the frame just drawn as raw RGBA8 rows (bottom row first, as glReadPixels returns them) to
+// <mount>/rmg/ui_test/shots/<name>.rgba. Host-side tools turn it into a PNG. Returns false on any I/O error.
+bool dumpFrame(const std::string &mount, const std::string &name, GLuint source, int width, int height) {
+    const std::string dir = mount + "/rmg/ui_test/shots";
+    mkdir((mount + "/rmg").c_str(), 0777);
+    mkdir((mount + "/rmg/ui_test").c_str(), 0777);
+    mkdir(dir.c_str(), 0777);
+    const std::size_t bytes = static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4u;
+    std::vector<uint8_t> pixels(bytes);
+    // Drain errors left by earlier calls, so only this read's error is reported.
+    while (glGetError() != GL_NO_ERROR) {
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    const GLenum error = glGetError();
+    if (error != GL_NO_ERROR) {
+        OSReport("[rmgui] shot %s: glReadPixels glError=0x%x\n", name.c_str(), error);
+        return false;
+    }
+    FILE *file = std::fopen((dir + "/" + name + ".rgba").c_str(), "wb");
+    if (!file) {
+        OSReport("[rmgui] shot %s: cannot open file\n", name.c_str());
+        return false;
+    }
+    const bool ok = std::fwrite(pixels.data(), 1, bytes, file) == bytes;
+    std::fclose(file);
+    OSReport("[rmgui] shot %s: %dx%d %s\n", name.c_str(), width, height, ok ? "written" : "write failed");
+    return ok;
+}
+
 // Host callbacks: the demo only logs them. A real integrator starts and stops emulation here.
 class DemoHost final : public rmg_ui::UiHost {
   public:
+    // Stand-in for the emulator's last frame, returned to the UI as the in-game backdrop.
+    unsigned int gameFrameTexture() const override { return gameFrame; }
+    unsigned int gameFrame = 0;
+
     void onLaunchRom(const std::string &path) override { OSReport("[rmgui] host: launch %s\n", path.c_str()); }
     void onResume() override { OSReport("[rmgui] host: resume\n"); }
     void onReset() override { OSReport("[rmgui] host: reset\n"); }
@@ -121,6 +157,22 @@ int main() {
     OSReport("[rmgui] GL_VERSION=%s viewport=%d,%d,%d,%d\n", reinterpret_cast<const char *>(glGetString(GL_VERSION)),
              viewport[0], viewport[1], viewport[2], viewport[3]);
 
+    // Offscreen RGBA8 target with the TV size, used for screenshots (the default framebuffer reads back as clear color).
+    GLuint shotTexture = 0;
+    GLuint shotTarget = 0;
+    glGenTextures(1, &shotTexture);
+    glBindTexture(GL_TEXTURE_2D, shotTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, viewport[2], viewport[3], 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenFramebuffers(1, &shotTarget);
+    glBindFramebuffer(GL_FRAMEBUFFER, shotTarget);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shotTexture, 0);
+    const GLenum shotStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    OSReport("[rmgui] shot target status=0x%x\n", shotStatus);
+
+    // No stand-in game frame: the in-game backdrop falls back to the solid dim background (host returns 0).
     DemoHost host;
     rmg_ui::MemorySettingsStore settings;
     SdRomSource roms;
@@ -142,6 +194,7 @@ int main() {
         app.setRoot(rmg_ui::ScreenId::kSplash);
     }
     std::size_t next = 0;
+    std::string pendingShot;
 
     OSTime last = OSGetSystemTime();
     OSTime start = last;
@@ -171,17 +224,27 @@ int main() {
                     break;
                 case rmg_ui::ScriptCommand::kLog:
                     OSReport("[rmgui] script log: %s\n", step.text.c_str());
+                    // "log shot NAME" dumps the next drawn frame, see dumpFrame().
+                    if (step.text.rfind("shot ", 0) == 0) pendingShot = step.text.substr(5);
+                    if (step.text == "trace on") app.setRendererTrace(true);
+                    if (step.text == "trace off") app.setRendererTrace(false);
+                    if (step.text == "attribs once") app.setRendererPerSubmitAttribs(false);
+                    if (step.text == "attribs per-submit") app.setRendererPerSubmitAttribs(true);
                     break;
             }
         }
 
         const OSTime frameStart = OSGetSystemTime();
-        if (app.overlay()) {
-            // Stand-in for the emulator frame that the integrator would already have drawn.
-            glClearColor(0.10f, 0.32f, 0.22f, 1.0f);
-            glClear(GL_COLOR_BUFFER_BIT);
-        }
+        // A shot frame renders into the offscreen target, is read back, then the same state is presented normally.
+        const bool shot = !pendingShot.empty();
+        if (shot) app.setRenderTarget(shotTarget);
         app.frame(input, dt);
+        if (shot) {
+            dumpFrame(mount, pendingShot, shotTarget, viewport[2], viewport[3]);
+            pendingShot.clear();
+            app.setRenderTarget(0);
+            app.frame(rmg_ui::InputState{}, 0.0f);
+        }
         GX2GL_Present();
         const double ms = static_cast<double>(OSTicksToMicroseconds(OSGetSystemTime() - frameStart)) / 1000.0;
         accumMs += ms;

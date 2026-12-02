@@ -1,6 +1,8 @@
 // Settings (Video, Audio, Input, Menu tabs), the per-player controls mapping screen, and the controller diagram.
 #include <algorithm>
+#include <cmath>
 #include <string>
+#include <utility>
 
 #include "rmg_ui/app.hpp"
 #include "rmg_ui/input.hpp"
@@ -8,6 +10,20 @@
 
 namespace rmg_ui {
 namespace {
+
+// WCAG relative luminance and contrast ratio, used to pick a readable label color on each button.
+float channelLinear(float c) { return c <= 0.03928f ? c / 12.92f : std::pow((c + 0.055f) / 1.055f, 2.4f); }
+
+float relativeLuminance(const Color &c) {
+    return 0.2126f * channelLinear(c.r) + 0.7152f * channelLinear(c.g) + 0.0722f * channelLinear(c.b);
+}
+
+float contrastRatio(const Color &a, const Color &b) {
+    float hi = relativeLuminance(a);
+    float lo = relativeLuminance(b);
+    if (hi < lo) std::swap(hi, lo);
+    return (hi + 0.05f) / (lo + 0.05f);
+}
 
 constexpr float kRowX = kSafeX;
 constexpr float kRowW = kCanvasWidth - 2.0f * kSafeX;
@@ -248,24 +264,29 @@ class ControlsScreen final : public Screen {
         fillRect(ctx.gl, {164.0f, 292.0f, 52.0f, 20.0f}, withAlpha(p.surface, ctx.alpha));
         fillRect(ctx.gl, {180.0f, 276.0f, 20.0f, 52.0f}, withAlpha(p.surface, ctx.alpha));
 
+        // Where a label goes: centered on the button, or on a chip beside it (dx and dy shift a chip).
+        enum class LabelSide { kInside, kLeft, kRight, kAbove, kBelow };
         struct Anchor {
             float x;
             float y;
             float r;
             Color color;
             int control;
+            LabelSide side;
+            float dy;
+            float dx;
         };
         const Anchor anchors[] = {
-            {150.0f, 200.0f, 24.0f, p.textMuted, 4},   // L
-            {562.0f, 200.0f, 24.0f, p.textMuted, 5},   // R
-            {356.0f, 214.0f, 18.0f, p.textMuted, 3},   // Z
-            {356.0f, 300.0f, 16.0f, p.surfaceRaised, 2},  // Start
-            {466.0f, 360.0f, 32.0f, p.n64Blue, 0},     // A
-            {398.0f, 402.0f, 24.0f, p.n64Green, 1},    // B
-            {540.0f, 290.0f, 16.0f, p.n64Yellow, 6},   // C-Up
-            {540.0f, 350.0f, 16.0f, p.n64Yellow, 7},   // C-Down
-            {508.0f, 320.0f, 16.0f, p.n64Yellow, 8},   // C-Left
-            {572.0f, 320.0f, 16.0f, p.n64Yellow, 9},   // C-Right
+            {150.0f, 200.0f, 24.0f, p.textMuted, 4, LabelSide::kInside, 0.0f, 0.0f},   // L
+            {562.0f, 200.0f, 24.0f, p.textMuted, 5, LabelSide::kInside, 0.0f, 0.0f},   // R
+            {356.0f, 214.0f, 18.0f, p.textMuted, 3, LabelSide::kRight, 0.0f, 0.0f},    // Z
+            {356.0f, 300.0f, 16.0f, p.textMuted, 2, LabelSide::kLeft, 0.0f, 0.0f},     // Start
+            {466.0f, 360.0f, 32.0f, p.n64Blue, 0, LabelSide::kInside, 0.0f, 0.0f},     // A
+            {398.0f, 402.0f, 24.0f, p.n64Green, 1, LabelSide::kInside, 0.0f, 0.0f},    // B
+            {540.0f, 290.0f, 16.0f, p.n64Yellow, 6, LabelSide::kAbove, 0.0f, 0.0f},    // C-Up
+            {540.0f, 350.0f, 16.0f, p.n64Yellow, 7, LabelSide::kBelow, 0.0f, 24.0f},    // C-Down
+            {508.0f, 320.0f, 16.0f, p.n64Yellow, 8, LabelSide::kLeft, -14.0f, 0.0f},   // C-Left
+            {572.0f, 320.0f, 16.0f, p.n64Yellow, 9, LabelSide::kRight, 0.0f, 0.0f},    // C-Right
         };
         const int focusedControl = (focus_ >= 1 && focus_ <= 10) ? focus_ - 1 : -1;
         for (const Anchor &a : anchors) {
@@ -273,10 +294,35 @@ class ControlsScreen final : public Screen {
                 fillCircle(ctx.gl, a.x, a.y, a.r + 6.0f, withAlpha(p.focus, ctx.alpha), 24);
             }
             fillCircle(ctx.gl, a.x, a.y, a.r, withAlpha(a.color, ctx.alpha), 24);
-            const std::string name = physicalFor(app().settings(), player_, a.control);
-            const Color label = (a.color.r + a.color.g > 1.2f) ? Color{0.04f, 0.05f, 0.07f, 1.0f} : p.text;
-            ctx.text.draw(kFaceBody, a.x, a.y - ctx.text.lineHeight(kFaceBody) * 0.5f, name.substr(0, 5),
-                          withAlpha(label, ctx.alpha), TextAlign::kCenter);
+            const std::string full = physicalFor(app().settings(), player_, a.control);
+            const std::string name = full == "SELECT" ? std::string("SEL") : full;
+            const float textW = ctx.text.width(kFaceBody, name);
+            const float lineH = ctx.text.lineHeight(kFaceBody);
+            if (a.side == LabelSide::kInside) {
+                // Pick the dark or the light text color, whichever reads better on this button.
+                const Color dark{0.04f, 0.05f, 0.07f, 1.0f};
+                const Color label = contrastRatio(dark, a.color) >= contrastRatio(p.text, a.color) ? dark : p.text;
+                ctx.text.draw(kFaceBody, a.x, a.y - lineH * 0.5f, name, withAlpha(label, ctx.alpha),
+                              TextAlign::kCenter);
+                continue;
+            }
+            const float padX = 10.0f;
+            const float padY = 4.0f;
+            const float gap = 10.0f;
+            const float w = textW + 2.0f * padX;
+            const float h = lineH + 2.0f * padY;
+            float cx = a.x + a.dx;
+            float cy = a.y + a.dy;
+            switch (a.side) {
+                case LabelSide::kLeft: cx = a.x - a.r - gap - w * 0.5f; break;
+                case LabelSide::kRight: cx = a.x + a.r + gap + w * 0.5f; break;
+                case LabelSide::kAbove: cy = a.y - a.r - gap - h * 0.5f; break;
+                case LabelSide::kBelow: cy = a.y + a.r + gap + h * 0.5f; break;
+                case LabelSide::kInside: break;
+            }
+            fillChamferRect(ctx.gl, Rect{cx - w * 0.5f, cy - h * 0.5f, w, h}, 6.0f, withAlpha(p.surface, ctx.alpha));
+            strokeRect(ctx.gl, Rect{cx - w * 0.5f, cy - h * 0.5f, w, h}, 1.0f, withAlpha(p.outline, ctx.alpha));
+            ctx.text.draw(kFaceBody, cx, cy - lineH * 0.5f, name, withAlpha(p.text, ctx.alpha), TextAlign::kCenter);
         }
     }
 

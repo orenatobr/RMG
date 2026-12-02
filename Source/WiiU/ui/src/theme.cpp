@@ -15,7 +15,7 @@ Palette paletteFor(AccentTheme accent) {
     p.background = rgb(27, 28, 34);       // Charcoal console base.
     p.surface = rgb(38, 40, 49);
     p.surfaceRaised = rgb(56, 59, 72);
-    p.outline = rgb(80, 84, 98);
+    p.outline = rgb(112, 117, 132);      // About 3.2:1 on surface, meets the 3:1 non-text rule.
     p.text = rgb(244, 245, 247);          // Roughly 14:1 on surface.
     p.textMuted = rgb(184, 188, 200);     // Roughly 8:1 on surface.
     p.focus = rgb(255, 255, 255);
@@ -28,19 +28,23 @@ Palette paletteFor(AccentTheme accent) {
     switch (accent) {
         case AccentTheme::kGrape:
             p.accent = rgb(123, 79, 209);
+            p.accentValue = rgb(178, 153, 228);  // 4.5:1 on surfaceRaised.
             p.accentText = rgb(255, 255, 255);  // White on grape is about 5.6:1.
             break;
         case AccentTheme::kJungle:
             p.accent = rgb(46, 158, 91);
+            p.accentValue = rgb(98, 182, 132);  // 4.5:1 on surfaceRaised.
             p.accentText = rgb(11, 15, 20);
             break;
         case AccentTheme::kIce:
             p.accent = rgb(110, 195, 232);
+            p.accentValue = rgb(110, 195, 232);  // 5.6:1 on surfaceRaised.
             p.accentText = rgb(11, 15, 20);
             break;
         case AccentTheme::kFire:
         case AccentTheme::kCount:
             p.accent = rgb(240, 129, 58);
+            p.accentValue = rgb(241, 139, 74);  // 4.5:1 on surfaceRaised.
             p.accentText = rgb(11, 15, 20);
             break;
     }

@@ -8,5 +8,6 @@ c++ -std=c++17 -Wall -Wextra -Werror -I"$HERE/../ui/include" \
     "$HERE/../ui/src/input_script.cpp" \
     "$HERE/../ui/src/memory_settings_store.cpp" \
     "$HERE/../ui/src/rom_list.cpp" \
+    "$HERE/../ui/src/vertex_layout.cpp" \
     -o "$OUT"
 "$OUT"
