@@ -30,7 +30,7 @@ if pgrep -x Cemu >/dev/null; then echo "Cemu is still running (not started by th
 PID=$!
 sleep "$SECS"
 if [[ "$PNG" != "/dev/null" ]]; then
-    if WID="$("$HELPER" 2>/dev/null)"; then screencapture -x -l "$WID" "$PNG" && echo "window capture: $PNG"; else echo "no Cemu window found, skipping capture"; fi
+    if WID="$("$HELPER" "$PID" 2>/dev/null)"; then screencapture -x -l "$WID" "$PNG" && echo "window capture: $PNG"; else echo "no window for our Cemu process, skipping capture"; fi
 fi
 kill "$PID" 2>/dev/null || true; PID=""; sleep 1
 grep -E "$FILTER" "$LOG" | tail -"${LOG_LINES:-40}" || true
