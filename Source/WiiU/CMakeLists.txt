@@ -4,6 +4,10 @@ include("$ENV{DEVKITPRO}/cmake/WiiU.cmake")
 include(cmake/MupenCore.cmake)
 include(cmake/StaticPlugin.cmake)
 
+# GL 3.3 core over GX2 with the CafeGLSL runtime shader compiler (see Script/WiiU/fetch-cafeglsl.sh).
+set(GX2GL_CAFEGLSL_ROOT "" CACHE PATH "CafeGLSL root")
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../3rdParty/gx2gl gx2gl)
+
 # Milestone 1: boot a ROM with the core's dummy plugins and log VI frames.
 add_executable(rmg_core_boot tests/core_boot.c)
 target_link_libraries(rmg_core_boot PRIVATE m64p_core wut)
