@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Metadata for the RMG Wii U bundle. Values are passed to wuhbtool as --name, --short-name and --author. -->
+<app>
+  <name>RMG Wii U</name>
+  <short_name>RMG</short_name>
+  <author>Rosalie241 (RMG); mupen64plus team; GLideN64 authors; Wii U (Aroma) port</author>
+</app>

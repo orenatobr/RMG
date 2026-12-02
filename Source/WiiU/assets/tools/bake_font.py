@@ -1,0 +1,189 @@
+"""Bakes the UI font atlas and metrics into a generated C++ source file.
+
+Run on the host (needs Pillow with FreeType support):
+
+    python3 Source/WiiU/assets/tools/bake_font.py
+
+The output is Source/WiiU/ui/generated/font_data.cpp. The atlas is alpha only;
+the renderer expands it to RGBA at upload time.
+"""
+
+from __future__ import annotations
+
+import logging
+import pathlib
+from dataclasses import dataclass
+
+from PIL import Image, ImageDraw, ImageFont
+
+LOG = logging.getLogger("bake_font")
+
+ROOT = pathlib.Path(__file__).resolve().parents[4]
+FONT_DIR = ROOT / "Source/WiiU/assets/fonts"
+OUT_PATH = ROOT / "Source/WiiU/ui/generated/font_data.cpp"
+
+ATLAS_SIZE = 512
+PADDING = 2
+WHITE_BLOCK = 4
+FIRST_CODEPOINT = 32
+LAST_CODEPOINT = 126
+
+
+@dataclass(frozen=True)
+class FaceSpec:
+    """Describes one baked face (font file, weight, pixel size)."""
+
+    name: str
+    font_file: str
+    size: int
+    variation: str | None
+
+
+FACES: tuple[FaceSpec, ...] = (
+    # Pixel display face: headings only (Press Start 2P, OFL 1.1).
+    FaceSpec("kTitle", "PressStart2P-Regular.ttf", 32, None),
+    # Labels and panel headers (Rubik, OFL 1.1, variable weight).
+    FaceSpec("kLabel", "Rubik-Variable.ttf", 30, "SemiBold"),
+    # Body and list text, tuned for TV distance (Rubik, OFL 1.1).
+    FaceSpec("kBody", "Rubik-Variable.ttf", 24, "Medium"),
+)
+
+
+@dataclass
+class Glyph:
+    """A rasterized glyph placed in the atlas."""
+
+    codepoint: int
+    x: int
+    y: int
+    w: int
+    h: int
+    bearing_x: int
+    bearing_y: int
+    advance: int
+
+
+def load_font(spec: FaceSpec) -> ImageFont.FreeTypeFont:
+    """Loads a font face, selecting the named variation when one is requested."""
+    font = ImageFont.truetype(str(FONT_DIR / spec.font_file), spec.size)
+    if spec.variation is not None:
+        font.set_variation_by_name(spec.variation)
+    return font
+
+
+def render_glyph(font: ImageFont.FreeTypeFont, codepoint: int) -> tuple[Image.Image, int, int, int]:
+    """Renders one glyph into a tight alpha image.
+
+    Returns the image plus its bearing (left, top relative to the pen origin on
+    the baseline) and the horizontal advance.
+    """
+    ch = chr(codepoint)
+    left, top, right, bottom = font.getbbox(ch, anchor="ls")
+    advance = int(round(font.getlength(ch)))
+    w = max(right - left, 0) + 2 * PADDING
+    h = max(bottom - top, 0) + 2 * PADDING
+    if w == 2 * PADDING or h == 2 * PADDING:
+        return Image.new("L", (max(w, 1), max(h, 1)), 0), 0, 0, advance
+    image = Image.new("L", (w, h), 0)
+    draw = ImageDraw.Draw(image)
+    draw.text((PADDING - left, PADDING - top), ch, font=font, fill=255, anchor="ls")
+    return image, left - PADDING, top - PADDING, advance
+
+
+def pack_shelves(images: list[tuple[int, Image.Image]]) -> tuple[Image.Image, dict[int, tuple[int, int]]]:
+    """Places glyph images with simple shelf packing and returns atlas plus positions."""
+    atlas = Image.new("L", (ATLAS_SIZE, ATLAS_SIZE), 0)
+    positions: dict[int, tuple[int, int]] = {}
+    x = 0
+    y = 0
+    shelf_h = 0
+    for key, image in images:
+        if x + image.width > ATLAS_SIZE:
+            x = 0
+            y += shelf_h
+            shelf_h = 0
+        if y + image.height > ATLAS_SIZE:
+            raise RuntimeError(f"font atlas {ATLAS_SIZE}x{ATLAS_SIZE} is too small")
+        atlas.paste(image, (x, y))
+        positions[key] = (x, y)
+        x += image.width
+        shelf_h = max(shelf_h, image.height)
+    return atlas, positions
+
+
+def bake() -> None:
+    """Bakes every face into one atlas and writes the generated C++ file."""
+    # Opaque white block at (0, 0): solid fills sample it, text multiplies its color by glyph coverage.
+    white = Image.new("L", (WHITE_BLOCK, WHITE_BLOCK), 255)
+    glyph_images: list[tuple[int, Image.Image]] = [(-1, white)]
+    face_glyphs: dict[str, list[Glyph]] = {}
+    face_metrics: dict[str, tuple[int, int, int]] = {}
+    glyph_key = 0
+    for spec in FACES:
+        font = load_font(spec)
+        ascent, descent = font.getmetrics()
+        face_metrics[spec.name] = (spec.size, ascent, ascent + descent)
+        for cp in range(FIRST_CODEPOINT, LAST_CODEPOINT + 1):
+            image, bx, by, adv = render_glyph(font, cp)
+            glyph_images.append((glyph_key, image))
+            glyph_key += 1
+            face_glyphs.setdefault(spec.name, []).append(
+                Glyph(cp, 0, 0, image.width, image.height, bx, by, adv)
+            )
+    atlas, positions = pack_shelves(glyph_images)
+    if positions[-1] != (0, 0):
+        raise RuntimeError("white block must sit at the atlas origin")
+    del positions[-1]
+
+    key = 0
+    for spec in FACES:
+        for glyph in face_glyphs[spec.name]:
+            glyph.x, glyph.y = positions[key]
+            key += 1
+    LOG.info("packed %d glyphs into %dx%d", key, ATLAS_SIZE, ATLAS_SIZE)
+
+    lines: list[str] = [
+        "// Generated by Source/WiiU/assets/tools/bake_font.py. Do not edit by hand.",
+        '#include <cstdint>',
+        "",
+        '#include "rmg_ui/font_data.hpp"',
+        "",
+        "namespace rmg_ui {",
+        "",
+        "const uint8_t kFontAtlasAlpha[kFontAtlasWidth * kFontAtlasHeight] = {",
+    ]
+    pixels = atlas.tobytes()
+    for row_start in range(0, len(pixels), 32):
+        chunk = ", ".join(str(v) for v in pixels[row_start : row_start + 32])
+        lines.append(f"    {chunk},")
+    lines.append("};")
+    lines.append("")
+    lines.append("const FontGlyph kFontGlyphs[] = {")
+    glyph_start = 0
+    face_rows: list[str] = []
+    for spec in FACES:
+        glyphs = face_glyphs[spec.name]
+        for g in glyphs:
+            lines.append(
+                f"    {{{g.codepoint}, {g.x}, {g.y}, {g.w}, {g.h}, {g.bearing_x}, {g.bearing_y}, {g.advance}}},"
+            )
+        size, ascent, line_height = face_metrics[spec.name]
+        face_rows.append(
+            f"    {{{glyph_start}, {len(glyphs)}, {size}, {ascent}, {line_height}}},  // {spec.name}"
+        )
+        glyph_start += len(glyphs)
+    lines.append("};")
+    lines.append("")
+    lines.append("const FontFace kFontFaces[] = {")
+    lines.extend(face_rows)
+    lines.append("};")
+    lines.append("")
+    lines.append("}  // namespace rmg_ui")
+    lines.append("")
+    OUT_PATH.write_text("\n".join(lines))
+    LOG.info("wrote %s", OUT_PATH)
+
+
+if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    bake()

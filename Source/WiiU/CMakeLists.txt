@@ -58,3 +58,7 @@ wut_create_rpx(rmg_rmgcore_boot)
 # >>> rmg video (owner: video engineer): RSP HLE + GLideN64 static plugins and harness
 include(cmake/Video.cmake)
 # <<< rmg video
+
+# --- UI (owner: UI) ---
+include(cmake/Ui.cmake)
+# --- end UI ---
