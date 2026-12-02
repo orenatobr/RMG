@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../endian_rdram.h"
 #include <math.h>
 #include "N64.h"
 #include "RSP.h"
@@ -101,23 +102,23 @@ void ZSort_DrawObject (u8 * _addr, u32 _type)
 	SPVertex * pVtx = drawer.getDMAVerticesData();
 	for (u32 i = 0; i < vnum; ++i) {
 		SPVertex & vtx = pVtx[i];
-		vtx.x = _FIXED2FLOAT(((s16*)_addr)[0 ^ 1], 2);
-		vtx.y = _FIXED2FLOAT(((s16*)_addr)[1 ^ 1], 2);
+		vtx.x = _FIXED2FLOAT(((s16*)_addr)[0 ^ RDRAM_ELEM16_XOR], 2);
+		vtx.y = _FIXED2FLOAT(((s16*)_addr)[1 ^ RDRAM_ELEM16_XOR], 2);
 		vtx.z = 0.0f;
-		vtx.r = _addr[4^3] * 0.0039215689f;
-		vtx.g = _addr[5^3] * 0.0039215689f;
-		vtx.b = _addr[6^3] * 0.0039215689f;
-		vtx.a = _addr[7^3] * 0.0039215689f;
+		vtx.r = _addr[4^ RDRAM_BYTE_XOR] * 0.0039215689f;
+		vtx.g = _addr[5^ RDRAM_BYTE_XOR] * 0.0039215689f;
+		vtx.b = _addr[6^ RDRAM_BYTE_XOR] * 0.0039215689f;
+		vtx.a = _addr[7^ RDRAM_BYTE_XOR] * 0.0039215689f;
 		vtx.flag = 0;
 		vtx.HWLight = 0;
 		vtx.clip = 0;
 		if (textured != 0) {
 			if (gDP.otherMode.texturePersp != 0) {
-				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ 1], 5);
-				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ 1], 5);
+				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ RDRAM_ELEM16_XOR], 5);
+				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ RDRAM_ELEM16_XOR], 5);
 			} else {
-				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ 1], 6);
-				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ 1], 6);
+				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ RDRAM_ELEM16_XOR], 6);
+				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ RDRAM_ELEM16_XOR], 6);
 			}
 			vtx.w = Calc_invw(((int*)_addr)[3]) / 31.0f;
 		} else
@@ -199,7 +200,7 @@ void ZSort_XFMLight( u32 _w0, u32 _w1 )
 	// field below 1024 wraps to near UINT32_MAX and is then used as a DMEM
 	// index. The walk below skips 8 bytes, then strides 24 per light for
 	// numLights lights and twice more for the lookat vectors, reading up to
-	// offset +10 (+3 more once the ^3 byte swap is applied) each time.
+	// offset +10 (+3 more once the ^ RDRAM_BYTE_XOR byte swap is applied) each time.
 	const u32 addrField = _SHIFTR(_w1, 0, 12);
 	const u32 addrExtent = 8 + (gSP.numLights + 2) * 24 + 14;
 	if (addrField < ZSORT_DMEM_BIAS ||
@@ -227,26 +228,26 @@ void ZSort_XFMLight( u32 _w0, u32 _w1 )
 */
 
 
-	gSP.lights.rgb[gSP.numLights][R] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+0)^3], 8 );
-	gSP.lights.rgb[gSP.numLights][G] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+1)^3], 8 );
-	gSP.lights.rgb[gSP.numLights][B] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+2)^3], 8 );
+	gSP.lights.rgb[gSP.numLights][R] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+0)^ RDRAM_BYTE_XOR], 8 );
+	gSP.lights.rgb[gSP.numLights][G] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+1)^ RDRAM_BYTE_XOR], 8 );
+	gSP.lights.rgb[gSP.numLights][B] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+2)^ RDRAM_BYTE_XOR], 8 );
 	addr += 8;
 	u32 i;
 	for (i = 0; i < gSP.numLights; ++i)
 	{
-		gSP.lights.rgb[i][R] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+0)^3], 8 );
-		gSP.lights.rgb[i][G] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+1)^3], 8 );
-		gSP.lights.rgb[i][B] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+2)^3], 8 );
-		gSP.lights.xyz[i][X] = (f32)(((s8*)DMEM)[(addr+8)^3]);
-		gSP.lights.xyz[i][Y] = (f32)(((s8*)DMEM)[(addr+9)^3]);
-		gSP.lights.xyz[i][Z] = (f32)(((s8*)DMEM)[(addr+10)^3]);
+		gSP.lights.rgb[i][R] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+0)^ RDRAM_BYTE_XOR], 8 );
+		gSP.lights.rgb[i][G] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+1)^ RDRAM_BYTE_XOR], 8 );
+		gSP.lights.rgb[i][B] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+2)^ RDRAM_BYTE_XOR], 8 );
+		gSP.lights.xyz[i][X] = (f32)(((s8*)DMEM)[(addr+8)^ RDRAM_BYTE_XOR]);
+		gSP.lights.xyz[i][Y] = (f32)(((s8*)DMEM)[(addr+9)^ RDRAM_BYTE_XOR]);
+		gSP.lights.xyz[i][Z] = (f32)(((s8*)DMEM)[(addr+10)^ RDRAM_BYTE_XOR]);
 		addr += 24;
 	}
 	for (i = 0; i < 2; i++)
 	{
-		gSP.lookat.xyz[i][X] = (f32)(((s8*)DMEM)[(addr+8)^3]);
-		gSP.lookat.xyz[i][Y] = (f32)(((s8*)DMEM)[(addr+9)^3]);
-		gSP.lookat.xyz[i][Z] = (f32)(((s8*)DMEM)[(addr+10)^3]);
+		gSP.lookat.xyz[i][X] = (f32)(((s8*)DMEM)[(addr+8)^ RDRAM_BYTE_XOR]);
+		gSP.lookat.xyz[i][Y] = (f32)(((s8*)DMEM)[(addr+9)^ RDRAM_BYTE_XOR]);
+		gSP.lookat.xyz[i][Z] = (f32)(((s8*)DMEM)[(addr+10)^ RDRAM_BYTE_XOR]);
 		gSP.lookatEnable = (i == 0) || (gSP.lookat.xyz[i][X] != 0 && gSP.lookat.xyz[i][Y] != 0);
 		addr += 24;
 	}
@@ -298,9 +299,9 @@ void ZSort_Lighting( u32 _w0, u32 _w1 )
 	for (u32 i = 0; i < num; i++) {
 		SPVertex & vtx = pVtx[i];
 
-		vtx.nx = ((s8*)DMEM)[(nsrs++)^3];
-		vtx.ny = ((s8*)DMEM)[(nsrs++)^3];
-		vtx.nz = ((s8*)DMEM)[(nsrs++)^3];
+		vtx.nx = ((s8*)DMEM)[(nsrs++)^ RDRAM_BYTE_XOR];
+		vtx.ny = ((s8*)DMEM)[(nsrs++)^ RDRAM_BYTE_XOR];
+		vtx.nz = ((s8*)DMEM)[(nsrs++)^ RDRAM_BYTE_XOR];
 		TransformVectorNormalize( &vtx.nx, gSP.matrix.modelView[gSP.matrix.modelViewi] );
 		gSPLightVertex(vtx);
 		f32 fLightDir[3] = {vtx.nx, vtx.ny, vtx.nz};
@@ -319,17 +320,17 @@ void ZSort_Lighting( u32 _w0, u32 _w1 )
 		vtx.a = 1.0f;
 		if (use_material)
 		{
-			vtx.r *= _FIXED2FLOATCOLOR(DMEM[(csrs++)^3], 8 );
-			vtx.g *= _FIXED2FLOATCOLOR(DMEM[(csrs++)^3], 8 );
-			vtx.b *= _FIXED2FLOATCOLOR(DMEM[(csrs++)^3], 8 );
-			vtx.a = _FIXED2FLOATCOLOR(DMEM[(csrs++)^3], 8 );
+			vtx.r *= _FIXED2FLOATCOLOR(DMEM[(csrs++)^ RDRAM_BYTE_XOR], 8 );
+			vtx.g *= _FIXED2FLOATCOLOR(DMEM[(csrs++)^ RDRAM_BYTE_XOR], 8 );
+			vtx.b *= _FIXED2FLOATCOLOR(DMEM[(csrs++)^ RDRAM_BYTE_XOR], 8 );
+			vtx.a = _FIXED2FLOATCOLOR(DMEM[(csrs++)^ RDRAM_BYTE_XOR], 8 );
 		}
-		DMEM[(cdest++)^3] = (u8)(vtx.r * 255.0f);
-		DMEM[(cdest++)^3] = (u8)(vtx.g * 255.0f);
-		DMEM[(cdest++)^3] = (u8)(vtx.b * 255.0f);
-		DMEM[(cdest++)^3] = (u8)(vtx.a * 255.0f);
-		((s16*)DMEM)[(tdest++)^1] = (s16)(vtx.s * 32.0f);
-		((s16*)DMEM)[(tdest++)^1] = (s16)(vtx.t * 32.0f);
+		DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.r * 255.0f);
+		DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.g * 255.0f);
+		DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.b * 255.0f);
+		DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.a * 255.0f);
+		((s16*)DMEM)[(tdest++)^ RDRAM_ELEM16_XOR] = (s16)(vtx.s * 32.0f);
+		((s16*)DMEM)[(tdest++)^ RDRAM_ELEM16_XOR] = (s16)(vtx.t * 32.0f);
 	}
 }
 
@@ -395,9 +396,9 @@ void ZSort_MultMPMTX( u32 _w0, u32 _w1 )
 	zSortVDest v;
 	memset(&v, 0, sizeof(zSortVDest));
 	for (int i = 0; i < num; ++i) {
-		s16 sx = saddr[(idx++)^1];
-		s16 sy = saddr[(idx++)^1];
-		s16 sz = saddr[(idx++)^1];
+		s16 sx = saddr[(idx++)^ RDRAM_ELEM16_XOR];
+		s16 sy = saddr[(idx++)^ RDRAM_ELEM16_XOR];
+		s16 sz = saddr[(idx++)^ RDRAM_ELEM16_XOR];
 		f32 x = sx*gSP.matrix.combined[0][0] + sy*gSP.matrix.combined[1][0] + sz*gSP.matrix.combined[2][0] + gSP.matrix.combined[3][0];
 		f32 y = sx*gSP.matrix.combined[0][1] + sy*gSP.matrix.combined[1][1] + sz*gSP.matrix.combined[2][1] + gSP.matrix.combined[3][1];
 		f32 z = sx*gSP.matrix.combined[0][2] + sy*gSP.matrix.combined[1][2] + sz*gSP.matrix.combined[2][2] + gSP.matrix.combined[3][2];
@@ -510,14 +511,14 @@ void ZSort_MoveMem( u32 _w0, u32 _w1 )
 	case GZM_VIEWPORT:   // VIEWPORT
 	{
 		u32 a = addr >> 1;
-		const f32 scale_x = _FIXED2FLOAT( *(s16*)&RDRAM[(a+0)^1], 2 );
-		const f32 scale_y = _FIXED2FLOAT( *(s16*)&RDRAM[(a+1)^1], 2 );
-		const f32 scale_z = _FIXED2FLOAT( *(s16*)&RDRAM[(a+2)^1], 10 );
-		const s16 fm = ((s16*)RDRAM)[(a+3)^1];
-		const f32 trans_x = _FIXED2FLOAT( *(s16*)&RDRAM[(a+4)^1], 2 );
-		const f32 trans_y = _FIXED2FLOAT( *(s16*)&RDRAM[(a+5)^1], 2 );
-		const f32 trans_z = _FIXED2FLOAT( *(s16*)&RDRAM[(a+6)^1], 10 );
-		const s16 fo = ((s16*)RDRAM)[(a+7)^1];
+		const f32 scale_x = _FIXED2FLOAT( *(s16*)&RDRAM[(a+0)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 scale_y = _FIXED2FLOAT( *(s16*)&RDRAM[(a+1)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 scale_z = _FIXED2FLOAT( *(s16*)&RDRAM[(a+2)^ RDRAM_ELEM16_XOR], 10 );
+		const s16 fm = ((s16*)RDRAM)[(a+3)^ RDRAM_ELEM16_XOR];
+		const f32 trans_x = _FIXED2FLOAT( *(s16*)&RDRAM[(a+4)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 trans_y = _FIXED2FLOAT( *(s16*)&RDRAM[(a+5)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 trans_z = _FIXED2FLOAT( *(s16*)&RDRAM[(a+6)^ RDRAM_ELEM16_XOR], 10 );
+		const s16 fo = ((s16*)RDRAM)[(a+7)^ RDRAM_ELEM16_XOR];
 		gSPFogFactor(fm, fo);
 
 		gSP.viewport.vscale[0] = scale_x;

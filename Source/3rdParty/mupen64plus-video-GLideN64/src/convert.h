@@ -2,6 +2,7 @@
 #define CONVERT_H
 
 #include "Types.h"
+#include "endian_rdram.h"
 
 extern const volatile unsigned char Five2Eight[32];
 extern const volatile unsigned char Four2Eight[16];
@@ -28,8 +29,9 @@ inline u16 swapword( u16 value )
 #endif // WIN32_ASM
 }
 
-inline u16 RGBA8888_RGBA4444( u32 color )
+inline u16 RGBA8888_RGBA4444( u32 memoryColor )
 {
+	const u32 color = le32_to_host(memoryColor);
 #ifdef WIN32_ASM
 	__asm
 	{
@@ -97,7 +99,7 @@ inline u32 RGBA5551_RGBA8888( u16 color )
 	g = Five2Eight[(color >> 6) & 0x001f];
 	b = Five2Eight[(color >> 1) & 0x001f];
 	a = One2Eight [(color     ) & 0x0001];
-	return (a << 24) | (b << 16) | (g << 8) | r;
+	return le32_to_host((a << 24) | (b << 16) | (g << 8) | r);
 #endif // WIN32_ASM
 }
 
@@ -134,7 +136,7 @@ inline u32 IA88_RGBA8888( u16 color )
 	// ok
 	u8 a = color >> 8;
 	u8 i = color & 0x00FF;
-	return (a << 24) | (i << 16) | (i << 8) | i;
+	return le32_to_host((a << 24) | (i << 16) | (i << 8) | i);
 #endif // WIN32_ASM
 }
 
@@ -206,7 +208,7 @@ inline u32 IA44_RGBA8888( u8 color )
 #else // WIN32_ASM
 	u8 i = Four2Eight[color >> 4];
 	u8 a = Four2Eight[color & 0x0F];
-	return (a << 24) | (i << 16) | (i << 8) | i;
+	return le32_to_host((a << 24) | (i << 16) | (i << 8) | i);
 #endif // WIN32_ASM
 }
 
@@ -265,7 +267,7 @@ inline u32 IA31_RGBA8888( u8 color )
 #else // WIN32_ASM
 	u8 i = Three2Eight[color >> 1];
 	u8 a = One2Eight[color & 0x01];
-	return (a << 24) | (i << 16) | (i << 8) | i;
+	return le32_to_host((a << 24) | (i << 16) | (i << 8) | i);
 #endif // WIN32_ASM
 }
 

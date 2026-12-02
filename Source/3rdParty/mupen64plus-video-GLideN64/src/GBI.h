@@ -428,6 +428,67 @@ extern u32 G_TRISTRIP, G_TRIFAN, G_LIGHTTORDP, G_RELSEGMENT;
 #define G_DL_PUSH		0x00
 #define G_DL_NOPUSH		0x01
 
+// Overlays on RDRAM. The little endian declarations list the fields of each 4 byte group in reverse order,
+// because the host stores each group pairwise swapped (see endian_rdram.h). Big endian declares the fields in
+// N64 order. Both describe the same N64 bytes, so the field names are the same on both hosts.
+#if defined(M64P_BIG_ENDIAN)
+typedef struct
+{
+	s16 x;
+	s16 y;
+	s16 z;
+	u16 flag;
+	s16 s;
+	s16 t;
+
+	union {
+		struct
+		{
+			u8 r;
+			u8 g;
+			u8 b;
+			u8 a;
+		} color;
+		struct
+		{
+			s8 x;
+			s8 y;
+			s8 z;
+			s8 a;
+		} normal;
+	};
+} Vertex;
+
+typedef struct
+{
+	s16 x, y;
+	s16 z;
+	u16	ci;
+	s16 s, t;
+} PDVertex;
+
+typedef struct
+{
+	u8		flag, v0, v1, v2;
+	s16		s0, t0;
+	s16		s1, t1;
+	s16		s2, t2;
+} DKRTriangle;
+
+typedef struct
+{
+	s16 x, y;
+	s16 z;
+	u16 flag;
+} SWVertex;
+
+struct Light
+{
+	u8 r, g, b, type;
+	u8 r2, g2, b2, pad1;
+	s8 x, y, z, pad2;
+};
+#else
 typedef struct
 {
 	s16 y;
@@ -486,6 +547,7 @@ struct Light
 	u8 pad1, b2, g2, r2;
 	s8 pad2, z, y, x;
 };
+#endif
 
 // GBI commands
 typedef void (*GBIFunc)( u32 w0, u32 w1 );

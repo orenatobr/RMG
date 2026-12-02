@@ -1,5 +1,6 @@
 #include <algorithm>
 #include "endian_rdram.h"
+#include "endian_tmem.h"
 #include <string>
 #include <thread>
 #include <assert.h>
@@ -1241,8 +1242,7 @@ bool texturedRectDepthBufferCopy(const GraphicsDrawer::TexturedRectParams & _par
 		const u32 ulx = static_cast<u32>(_params.ulx);
 		u16 * pSrc = reinterpret_cast<u16*>(TMEM) + _params.s/32;
 		u16 *pDst = reinterpret_cast<u16*>(RDRAM + gDP.colorImage.address);
-		for (u32 x = 0; x < width; ++x)
-			pDst[(ulx + x) ^ RDRAM_ELEM16_XOR] = swapword(pSrc[x]);
+		tmem_copy_row_to_rdram16(pDst, ulx, pSrc, width);
 
 		return true;
 	}
@@ -1273,14 +1273,14 @@ bool texturedRectBGCopy(const GraphicsDrawer::TexturedRectParams & _params)
 	const u32 uly = static_cast<u32>(_params.uly);
 	const u32 lry = static_cast<u32>(flry);
 
-	u8 * texaddr = RDRAM + gDP.loadInfo[gSP.textureTile[0]->tmem].texAddress + tex_width*_params.t/32 + _params.s/32;
-	u8 * fbaddr = RDRAM + gDP.colorImage.address + static_cast<u32>(_params.ulx);
+	const u32 texaddr = gDP.loadInfo[gSP.textureTile[0]->tmem].texAddress + tex_width*_params.t/32 + _params.s/32;
+	const u32 fbaddr = gDP.colorImage.address + static_cast<u32>(_params.ulx);
 	//	LOG(LOG_VERBOSE, "memrect (%d, %d, %d, %d), ci_width: %d texaddr: 0x%08lx fbaddr: 0x%08lx\n", (u32)_params.ulx, uly, (u32)_params.lrx, lry, gDP.colorImage.width, gSP.textureTile[0]->imageAddress + tex_width*(u32)_params.ult + (u32)_params.uls, gDP.colorImage.address + (u32)_params.ulx);
 
 	for (u32 y = uly; y < lry; ++y) {
-		u8 *src = texaddr + (y - uly) * tex_width;
-		u8 *dst = fbaddr + y * gDP.colorImage.width;
-		memcpy(dst, src, width);
+		const u32 src = texaddr + (y - uly) * tex_width;
+		const u32 dst = fbaddr + y * gDP.colorImage.width;
+		rdram_copy_host_bytes(RDRAM, dst, src, width);
 	}
 	frameBufferList().removeBuffer(gDP.colorImage.address);
 	return true;
@@ -1323,7 +1323,7 @@ bool texturedRectPaletteMod(const GraphicsDrawer::TexturedRectParams & _params)
 	u16 * src = reinterpret_cast<u16*>(&TMEM[256]);
 	u16 * dst = reinterpret_cast<u16*>(RDRAM + gDP.colorImage.address);
 	for (u32 i = 0; i < 16; ++i)
-		dst[i ^ RDRAM_ELEM16_XOR] = (src[i << 2] & 0x100) ? prim16 : env16;
+		dst[i ^ RDRAM_ELEM16_XOR] = (le16_to_host(src[i << 2]) & 0x100) ? prim16 : env16;
 	return true;
 }
 

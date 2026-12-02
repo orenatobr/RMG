@@ -21,9 +21,16 @@
 #include "Graphics/Context.h"
 #include "Graphics/Parameters.h"
 #include "DisplayWindow.h"
+#include "endian_tmem.h"
 
 using namespace std;
 using namespace graphics;
+
+static inline u16 TmemLine16(u32 n)
+{
+	// Little endian value of the first halfword of TMEM line n (what TMEM[n] & 0xFFFF gave on LE).
+	return le16_to_host(reinterpret_cast<const u16*>(TMEM)[n << 2]);
+}
 
 u32 GetNone(u16 offset, u16 x, u16 i, u8 palette)
 {
@@ -33,7 +40,7 @@ u32 GetNone(u16 offset, u16 x, u16 i, u8 palette)
 inline u8 Get4BitPaletteColor(u16 offset, u16 x, u16 i)
 {
 	u8* tmem8 = reinterpret_cast<u8*>(TMEM);
-	return tmem8[((offset << 3) + ((x >> 1) ^ (i << 1))) & 0xFFF];
+	return tmem8[((offset << 3) + ((x >> 1) ^ (i << 1))) & 0xFFF]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetCI4_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -53,9 +60,9 @@ u32 GetCI4IA_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 	const u8 color4B = Get4BitPaletteColor(offset, x, i);
 
 	if (x & 1)
-		return IA88_RGBA4444(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF] & 0xFFFF));
+		return IA88_RGBA4444(TmemLine16((0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF));
 	else
-		return IA88_RGBA4444(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF] & 0xFFFF));
+		return IA88_RGBA4444(TmemLine16((0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF));
 }
 
 u32 GetCI4IA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -63,9 +70,9 @@ u32 GetCI4IA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 	const u8 color4B = Get4BitPaletteColor(offset, x, i);
 
 	if (x & 1)
-		return IA88_RGBA8888(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF] & 0xFFFF));
+		return IA88_RGBA8888(TmemLine16((0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF));
 	else
-		return IA88_RGBA8888(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF] & 0xFFFF));
+		return IA88_RGBA8888(TmemLine16((0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF));
 }
 
 u32 GetCI4RGBA_RGBA5551(u16 offset, u16 x, u16 i, u8 palette)
@@ -73,9 +80,9 @@ u32 GetCI4RGBA_RGBA5551(u16 offset, u16 x, u16 i, u8 palette)
 	const u8 color4B = Get4BitPaletteColor(offset, x, i);
 
 	if (x & 1)
-		return RGBA5551_RGBA5551(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF] & 0xFFFF));
+		return RGBA5551_RGBA5551(TmemLine16((0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF));
 	else
-		return RGBA5551_RGBA5551(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF] & 0xFFFF));
+		return RGBA5551_RGBA5551(TmemLine16((0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF));
 }
 
 u32 GetCI4RGBA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -83,9 +90,9 @@ u32 GetCI4RGBA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 	const u8 color4B = Get4BitPaletteColor(offset, x, i);
 
 	if (x & 1)
-		return RGBA5551_RGBA8888(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF] & 0xFFFF));
+		return RGBA5551_RGBA8888(TmemLine16((0x100 + (palette << 4) + (color4B & 0x0F)) & 0x1FF));
 	else
-		return RGBA5551_RGBA8888(static_cast<u16>(TMEM[(0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF] & 0xFFFF));
+		return RGBA5551_RGBA8888(TmemLine16((0x100 + (palette << 4) + (color4B >> 4)) & 0x1FF));
 }
 
 u32 GetIA31_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -115,31 +122,31 @@ u32 GetI4_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 inline u8 Get8BitPaletteColor(u16 offset, u16 x, u16 i)
 {
 	u8* tmem8 = reinterpret_cast<u8*>(TMEM);
-	return tmem8[((offset << 3) + (x ^ (i << 1))) & 0xFFF];
+	return tmem8[((offset << 3) + (x ^ (i << 1))) & 0xFFF]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetCI8IA_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u8 color = Get8BitPaletteColor(offset, x, i);
-	return IA88_RGBA4444(static_cast<u16>(TMEM[(0x100 + color) & 0x1FF] & 0xFFFF));
+	return IA88_RGBA4444(TmemLine16((0x100 + color) & 0x1FF));
 }
 
 u32 GetCI8IA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u8 color = Get8BitPaletteColor(offset, x, i);
-	return IA88_RGBA8888(static_cast<u16>(TMEM[(0x100 + color) & 0x1FF] & 0xFFFF));
+	return IA88_RGBA8888(TmemLine16((0x100 + color) & 0x1FF));
 }
 
 u32 GetCI8RGBA_RGBA5551(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u8 color = Get8BitPaletteColor(offset, x, i);
-	return RGBA5551_RGBA5551(static_cast<u16>(TMEM[(0x100 + color) & 0x1FF] & 0xFFFF));
+	return RGBA5551_RGBA5551(TmemLine16((0x100 + color) & 0x1FF));
 }
 
 u32 GetCI8RGBA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u8 color = Get8BitPaletteColor(offset, x, i);
-	return RGBA5551_RGBA8888(static_cast<u16>(TMEM[(0x100 + color) & 0x1FF] & 0xFFFF));
+	return RGBA5551_RGBA8888(TmemLine16((0x100 + color) & 0x1FF));
 }
 
 u32 GetIA44_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -168,7 +175,7 @@ u32 GetI8_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 inline u16 Get16BitColor(u16 offset, u16 x, u16 i)
 {
 	u16* tmem16 = reinterpret_cast<u16*>(TMEM);
-	return tmem16[((offset << 2) + (x ^ i)) & 0x7FF];
+	return le16_to_host(tmem16[((offset << 2) + (x ^ i)) & 0x7FF]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetI16_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -178,7 +185,7 @@ u32 GetI16_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 	u32 g = tex & 0xFF;
 	u32 b = r;
 	u32 a = g;
-	return (a << 24) | (b << 16) | (g << 8) | r;
+	return le32_to_host((a << 24) | (b << 16) | (g << 8) | r);
 }
 
 u32 GetI16_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
@@ -194,16 +201,16 @@ u32 GetI16_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 u32 GetCI16IA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u16 tex = Get16BitColor(offset, x, i);
-	const u16 col = (static_cast<u16>(TMEM[0x100 + (tex & 0xFF)] & 0xFFFF));
+	const u16 col = (TmemLine16(0x100 + (tex & 0xFF)));
 	const u16 c = col >> 8;
 	const u16 a = col & 0xFF;
-	return (a << 24) | (c << 16) | (c << 8) | c;
+	return le32_to_host((a << 24) | (c << 16) | (c << 8) | c);
 }
 
 u32 GetCI16IA_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u16 tex = Get16BitColor(offset, x, i);
-	const u16 col = (static_cast<u16>(TMEM[0x100 + (tex & 0xFF)] & 0xFFFF));
+	const u16 col = (TmemLine16(0x100 + (tex & 0xFF)));
 	const u16 c = col >> 12;
 	const u16 a = col & 0x0F;
 	return (a << 12) | (c << 8) | (c << 4) | c;
@@ -212,13 +219,13 @@ u32 GetCI16IA_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 u32 GetCI16RGBA_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u16 tex = Get16BitColor(offset, x, i) & 0xFF;
-	return RGBA5551_RGBA8888(((u16*)&TMEM[0x100])[tex << 2]);
+	return RGBA5551_RGBA8888(le16_to_host(((u16*)&TMEM[0x100])[tex << 2]));
 }
 
 u32 GetCI16RGBA_RGBA5551(u16 offset, u16 x, u16 i, u8 palette)
 {
 	const u16 tex = Get16BitColor(offset, x, i) & 0xFF;
-	return RGBA5551_RGBA5551(((u16*)&TMEM[0x100])[tex << 2]);
+	return RGBA5551_RGBA5551(le16_to_host(((u16*)&TMEM[0x100])[tex << 2]));
 }
 
 u32 GetRGBA5551_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -248,7 +255,7 @@ u32 GetIA88_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 inline u32 Get32BitColor(u16 offset, u16 x, u16 i)
 {
 	u32* tmem32 = reinterpret_cast<u32*>(TMEM);
-	return tmem32[((offset << 1) + (x ^ i)) & 0x3FF];
+	return tmem32[((offset << 1) + (x ^ i)) & 0x3FF]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetRGBA8888_RGBA8888(u16 offset, u16 x, u16 i, u8 palette)
@@ -264,7 +271,7 @@ u32 GetRGBA8888_RGBA4444(u16 offset, u16 x, u16 i, u8 palette)
 
 inline u32 YUV_RGBA8888(u8 y, u8 u, u8 v)
 {
-	return (0xff << 24) | (y << 16) | (v << 8) | u;
+	return le32_to_host((0xff << 24) | (y << 16) | (v << 8) | u);
 }
 
 void GetYUV_RGBA8888(u64 * src, u32 * dst, u16 x)
@@ -287,139 +294,139 @@ u32 GetNoneBG(u64 *src, u16 x, u16 i, u8 palette)
 
 u32 GetCI4_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	return CI4_RGBA8888((x & 1) ? (palette << 4) | (color4B & 0x0F) : (palette << 4) | (color4B >> 4));
 }
 
 u32 GetCI4_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	return CI4_RGBA4444((x & 1) ? (palette << 4) | (color4B & 0x0F) : (palette << 4) | (color4B >> 4));
 }
 
 u32 GetCI4IA_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	if (x & 1)
-		return IA88_RGBA4444(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B & 0x0F)] & 0xFFFF));
+		return IA88_RGBA4444(TmemLine16(256 + (palette << 4) + (color4B & 0x0F)));
 	else
-		return IA88_RGBA4444(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B >> 4)] & 0xFFFF));
+		return IA88_RGBA4444(TmemLine16(256 + (palette << 4) + (color4B >> 4)));
 }
 
 u32 GetCI4IA_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	if (x & 1)
-		return IA88_RGBA8888(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B & 0x0F)] & 0xFFFF));
+		return IA88_RGBA8888(TmemLine16(256 + (palette << 4) + (color4B & 0x0F)));
 	else
-		return IA88_RGBA8888(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B >> 4)] & 0xFFFF));
+		return IA88_RGBA8888(TmemLine16(256 + (palette << 4) + (color4B >> 4)));
 }
 
 u32 GetCI4RGBA_RGBA5551_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	if (x & 1)
-		return RGBA5551_RGBA5551(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B & 0x0F)] & 0xFFFF));
+		return RGBA5551_RGBA5551(TmemLine16(256 + (palette << 4) + (color4B & 0x0F)));
 	else
-		return RGBA5551_RGBA5551(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B >> 4)] & 0xFFFF));
+		return RGBA5551_RGBA5551(TmemLine16(256 + (palette << 4) + (color4B >> 4)));
 }
 
 u32 GetCI4RGBA_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	if (x & 1)
-		return RGBA5551_RGBA8888(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B & 0x0F)] & 0xFFFF));
+		return RGBA5551_RGBA8888(TmemLine16(256 + (palette << 4) + (color4B & 0x0F)));
 	else
-		return RGBA5551_RGBA8888(static_cast<u16>(TMEM[256 + (palette << 4) + (color4B >> 4)] & 0xFFFF));
+		return RGBA5551_RGBA8888(TmemLine16(256 + (palette << 4) + (color4B >> 4)));
 }
 
 u32 GetIA31_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	return IA31_RGBA8888((x & 1) ? (color4B & 0x0F) : (color4B >> 4));
 }
 
 u32 GetIA31_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	return IA31_RGBA4444((x & 1) ? (color4B & 0x0F) : (color4B >> 4));
 }
 
 u32 GetI4_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	return I4_RGBA8888((x & 1) ? (color4B & 0x0F) : (color4B >> 4));
 }
 
 u32 GetI4_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)];
+	u8 color4B = ((u8*)src)[(x >> 1) ^ (i << 1)]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 
 	return I4_RGBA4444((x & 1) ? (color4B & 0x0F) : (color4B >> 4));
 }
 
 u32 GetCI8IA_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return IA88_RGBA4444(static_cast<u16>(TMEM[256 + ((u8*)src)[x ^ (i << 1)]] & 0xFFFF));
+	return IA88_RGBA4444(TmemLine16(256 + ((u8*)src)[x ^ (i << 1)])); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetCI8IA_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return IA88_RGBA8888(static_cast<u16>(TMEM[256 + ((u8*)src)[x ^ (i << 1)]] & 0xFFFF));
+	return IA88_RGBA8888(TmemLine16(256 + ((u8*)src)[x ^ (i << 1)])); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetCI8RGBA_RGBA5551_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return RGBA5551_RGBA5551(static_cast<u16>(TMEM[256 + ((u8*)src)[x ^ (i << 1)]] & 0xFFFF));
+	return RGBA5551_RGBA5551(TmemLine16(256 + ((u8*)src)[x ^ (i << 1)])); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetCI8RGBA_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return RGBA5551_RGBA8888(static_cast<u16>(TMEM[256 + ((u8*)src)[x ^ (i << 1)]] & 0xFFFF));
+	return RGBA5551_RGBA8888(TmemLine16(256 + ((u8*)src)[x ^ (i << 1)])); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetIA44_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return IA44_RGBA8888(((u8*)src)[x ^ (i << 1)]);
+	return IA44_RGBA8888(((u8*)src)[x ^ (i << 1)]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetIA44_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return IA44_RGBA4444(((u8*)src)[x ^ (i << 1)]);
+	return IA44_RGBA4444(((u8*)src)[x ^ (i << 1)]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetI8_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return I8_RGBA8888(((u8*)src)[x ^ (i << 1)]);
+	return I8_RGBA8888(((u8*)src)[x ^ (i << 1)]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetI8_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return I8_RGBA4444(((u8*)src)[x ^ (i << 1)]);
+	return I8_RGBA4444(((u8*)src)[x ^ (i << 1)]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetI16_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	const u16 tex = ((u16*)src)[x^i];
+	const u16 tex = le16_to_host(((u16*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 	u32 r = tex >> 8;
 	u32 g = tex & 0xFF;
 	u32 b = r;
 	u32 a = g;
-	return (a << 24) | (b << 16) | (g << 8) | r;
+	return le32_to_host((a << 24) | (b << 16) | (g << 8) | r);
 }
 
 u32 GetI16_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	const u16 tex = ((u16*)src)[x^i];
+	const u16 tex = le16_to_host(((u16*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 	u16 r = tex >> 12;
 	u16 g = tex & 0x0F;
 	u16 b = r;
@@ -429,17 +436,17 @@ u32 GetI16_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 
 u32 GetCI16IA_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	const u16 tex = ((u16*)src)[x^i];
-	const u16 col = (static_cast<u16>(TMEM[256 + (tex & 0xFF)] & 0xFFFF));
+	const u16 tex = le16_to_host(((u16*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
+	const u16 col = (TmemLine16(256 + (tex & 0xFF)));
 	const u16 c = col >> 8;
 	const u16 a = col & 0xFF;
-	return (a << 24) | (c << 16) | (c << 8) | c;
+	return le32_to_host((a << 24) | (c << 16) | (c << 8) | c);
 }
 
 u32 GetCI16IA_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	const u16 tex = ((u16*)src)[x^i];
-	const u16 col = (static_cast<u16>(TMEM[256 + (tex & 0xFF)] & 0xFFFF));
+	const u16 tex = le16_to_host(((u16*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
+	const u16 col = (TmemLine16(256 + (tex & 0xFF)));
 	const u16 c = col >> 12;
 	const u16 a = col & 0x0F;
 	return (a << 12) | (c << 8) | (c << 4) | c;
@@ -447,46 +454,46 @@ u32 GetCI16IA_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 
 u32 GetCI16RGBA_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	const u16 tex = (((u16*)src)[x^i]) & 0xFF;
-	return RGBA5551_RGBA8888(((u16*)&TMEM[256])[tex << 2]);
+	const u16 tex = (le16_to_host(((u16*)src)[x^i])) & 0xFF; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
+	return RGBA5551_RGBA8888(le16_to_host(((u16*)&TMEM[256])[tex << 2]));
 }
 
 u32 GetCI16RGBA_RGBA5551_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	const u16 tex = (((u16*)src)[x^i]) & 0xFF;
-	return RGBA5551_RGBA5551(((u16*)&TMEM[256])[tex << 2]);
+	const u16 tex = (le16_to_host(((u16*)src)[x^i])) & 0xFF; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
+	return RGBA5551_RGBA5551(le16_to_host(((u16*)&TMEM[256])[tex << 2]));
 }
 
 u32 GetRGBA5551_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u16 tex = ((u16*)src)[x^i];
+	u16 tex = le16_to_host(((u16*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 	return RGBA5551_RGBA8888(tex);
 }
 
 u32 GetRGBA5551_RGBA5551_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	u16 tex = ((u16*)src)[x^i];
+	u16 tex = le16_to_host(((u16*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 	return RGBA5551_RGBA5551(tex);
 }
 
 u32 GetIA88_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return IA88_RGBA8888(((u16*)src)[x^i]);
+	return IA88_RGBA8888(le16_to_host(((u16*)src)[x^i])); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetIA88_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return IA88_RGBA4444(((u16*)src)[x^i]);
+	return IA88_RGBA4444(le16_to_host(((u16*)src)[x^i])); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetRGBA8888_RGBA8888_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return ((u32*)src)[x^i];
+	return ((u32*)src)[x^i]; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 u32 GetRGBA8888_RGBA4444_BG(u64 *src, u16 x, u16 i, u8 palette)
 {
-	return RGBA8888_RGBA4444(((u32*)src)[x^i]);
+	return RGBA8888_RGBA4444(((u32*)src)[x^i]); // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 }
 
 struct TextureLoadParameters
@@ -1326,22 +1333,19 @@ void TextureCache::_getTextureDestData(CachedTexture& tmptex,
 		int width = wid_64 << 1;
 		line32 = width + (line32 >> 2);
 
-		u16 gr, ab;
 
 		j = 0;
 		for (y = 0; y < tmptex.height; ++y) {
 			ty = min(y, clampTClamp) & maskTMask;
 
 			u32 tline = tbase + line32 * ty;
-			u32 xorval = (ty & 1) ? 3 : 1;
+			u32 xorval = (ty & 1) ? 3 : 1; // endian: keep, TMEM odd line selector (xorval), same bytes on both hosts
 
 			for (x = 0; x < tmptex.width; ++x) {
 				tx = min(x, clampSClamp) & maskSMask;
 
-				u32 taddr = ((tline + tx) ^ xorval) & 0x3ff;
-				gr = swapword(tmem16[taddr]);
-				ab = swapword(tmem16[taddr | 0x400]);
-				pDest[j++] = (ab << 16) | gr;
+				u32 taddr = ((tline + tx) ^ xorval) & 0x3ff; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
+				pDest[j++] = tmem_decode_32b_texel(tmem16, taddr);
 			}
 		}
 	} else if (tmptex.format == G_IM_FMT_YUV) {

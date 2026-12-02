@@ -85,6 +85,10 @@ add_executable(rmg_atomic_selftest tests/atomic_selftest.cpp)
 target_link_libraries(rmg_atomic_selftest PRIVATE wut)
 wut_create_rpx(rmg_atomic_selftest)
 
+# --- endian tests (owner: endian) ---
+include(cmake/EndianTest.cmake)
+# --- end endian tests ---
+
 # --- test log mirror (owner: lead) ---
 # Every executable is linked with --wrap=OSReport so its log is also written to the SD card when the test
 # directory exists (see osal/log_wrap.c). Deferred so that it also covers targets added by the blocks above.

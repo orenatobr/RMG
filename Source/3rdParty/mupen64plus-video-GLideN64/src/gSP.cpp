@@ -264,14 +264,16 @@ void gSPViewport( u32 v )
 		return;
 	}
 
-	gSP.viewport.vscale[0] = _FIXED2FLOAT( *(s16*)&RDRAM[address +  2], 2 );
-	gSP.viewport.vscale[1] = _FIXED2FLOAT( *(s16*)&RDRAM[address     ], 2 );
-	gSP.viewport.vscale[2] = _FIXED2FLOAT( *(s16*)&RDRAM[address +  6], 10 );// * 0.00097847357f;
-	gSP.viewport.vscale[3] = *(s16*)&RDRAM[address +  4];
-	gSP.viewport.vtrans[0] = _FIXED2FLOAT( *(s16*)&RDRAM[address + 10], 2 );
-	gSP.viewport.vtrans[1] = _FIXED2FLOAT( *(s16*)&RDRAM[address +  8], 2 );
-	gSP.viewport.vtrans[2] = _FIXED2FLOAT( *(s16*)&RDRAM[address + 14], 10 );// * 0.00097847357f;
-	gSP.viewport.vtrans[3] = *(s16*)&RDRAM[address + 12];
+	// Field k of the N64 Vp struct is the big endian halfword at byte offset 2 * k (vscale 0..3, vtrans 4..7).
+	// The halfword access uses the RDRAM halfword XOR, so the value is the same on both hosts.
+	gSP.viewport.vscale[0] = _FIXED2FLOAT( *(s16*)&RDRAM[(address +  0) ^ RDRAM_HALF_XOR], 2 );
+	gSP.viewport.vscale[1] = _FIXED2FLOAT( *(s16*)&RDRAM[(address +  2) ^ RDRAM_HALF_XOR], 2 );
+	gSP.viewport.vscale[2] = _FIXED2FLOAT( *(s16*)&RDRAM[(address +  4) ^ RDRAM_HALF_XOR], 10 );// * 0.00097847357f;
+	gSP.viewport.vscale[3] = *(s16*)&RDRAM[(address +  6) ^ RDRAM_HALF_XOR];
+	gSP.viewport.vtrans[0] = _FIXED2FLOAT( *(s16*)&RDRAM[(address +  8) ^ RDRAM_HALF_XOR], 2 );
+	gSP.viewport.vtrans[1] = _FIXED2FLOAT( *(s16*)&RDRAM[(address + 10) ^ RDRAM_HALF_XOR], 2 );
+	gSP.viewport.vtrans[2] = _FIXED2FLOAT( *(s16*)&RDRAM[(address + 12) ^ RDRAM_HALF_XOR], 10 );// * 0.00097847357f;
+	gSP.viewport.vtrans[3] = *(s16*)&RDRAM[(address + 14) ^ RDRAM_HALF_XOR];
 
 	if (gSP.viewport.vscale[1] < 0.0f) {
 		if (!GBI.isNegativeY()) {
@@ -1345,7 +1347,12 @@ u32 gSPLoadCIVertexData(const PDVertex *orgVtx, SPVertex * spVtx, u32 v0, u32 vi
 			vtx.z = orgVtx->z;
 			vtx.s = _FIXED2FLOAT( orgVtx->s, 5 );
 			vtx.t = _FIXED2FLOAT( orgVtx->t, 5 );
-			u8 *color = &RDRAM[gSP.vertexColorBase + (orgVtx->ci & 0xff)];
+			// color[k] is the byte at host offset X + k on a little endian host, which is the logical N64 byte
+			// (X + k) ^ 3. The logical byte is read with the byte XOR, so the value is the same on both hosts.
+			const u32 colorBase = gSP.vertexColorBase + (orgVtx->ci & 0xff);
+			u8 color[4];
+			for (u32 k = 0; k < 4; k++)
+				color[k] = RDRAM[((colorBase + k) ^ 3) ^ RDRAM_BYTE_XOR]; // endian: keep, LE host offset mapping
 
 			if (gSP.geometryMode & G_LIGHTING) {
 				vtx.nx = _FIXED2FLOATCOLOR((s8)color[3], 7);

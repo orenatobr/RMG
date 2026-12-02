@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../endian_rdram.h"
 #include <algorithm>
 #include "S2DEX.h"
 #include "F3D.h"
@@ -306,11 +307,11 @@ struct S2DEXCoordCorrector
 		static const s16 * CorrectorsA23_16 = reinterpret_cast<const s16*>(CorrectorsA23);
 
 		const u32 O1 = (gSP.objRendermode & (G_OBJRM_SHRINKSIZE_1 | G_OBJRM_SHRINKSIZE_2 | G_OBJRM_WIDEN)) >> 3;
-		A0 = CorrectorsA01_16[(0 + O1) ^ 1];
-		A1 = CorrectorsA01_16[(1 + O1) ^ 1];
+		A0 = CorrectorsA01_16[(0 + O1) ^ RDRAM_ELEM16_XOR];
+		A1 = CorrectorsA01_16[(1 + O1) ^ RDRAM_ELEM16_XOR];
 		const u32 O2 = (gSP.objRendermode & (G_OBJRM_SHRINKSIZE_1 | G_OBJRM_BILERP)) >> 2;
-		A2 = CorrectorsA23_16[(0 + O2) ^ 1];
-		A3 = CorrectorsA23_16[(1 + O2) ^ 1];
+		A2 = CorrectorsA23_16[(0 + O2) ^ RDRAM_ELEM16_XOR];
+		A3 = CorrectorsA23_16[(1 + O2) ^ RDRAM_ELEM16_XOR];
 
 		const s16 * CorrectorsB03_16 = nullptr;
 		u32 O3 = 0;
@@ -351,11 +352,11 @@ struct S2DEXCoordCorrector
 			};
 			CorrectorsB03_16 = reinterpret_cast<const s16*>(CorrectorsB03_v1_3);
 			O3 = (_SHIFTL(gSP.objRendermode, 3, 16) & (G_OBJRM_SHRINKSIZE_1 | G_OBJRM_SHRINKSIZE_2 | G_OBJRM_WIDEN)) >> 1;
-			B0 = CorrectorsB03_16[(0 + O3) ^ 1];
-			B2 = CorrectorsB03_16[(2 + O3) ^ 1];
-			B3 = CorrectorsB03_16[(3 + O3) ^ 1];
-			B5 = CorrectorsB03_16[(5 + O3) ^ 1];
-			B7 = CorrectorsB03_16[(7 + O3) ^ 1];
+			B0 = CorrectorsB03_16[(0 + O3) ^ RDRAM_ELEM16_XOR];
+			B2 = CorrectorsB03_16[(2 + O3) ^ RDRAM_ELEM16_XOR];
+			B3 = CorrectorsB03_16[(3 + O3) ^ RDRAM_ELEM16_XOR];
+			B5 = CorrectorsB03_16[(5 + O3) ^ RDRAM_ELEM16_XOR];
+			B7 = CorrectorsB03_16[(7 + O3) ^ RDRAM_ELEM16_XOR];
 		} else {
 			static const u32 CorrectorsB03[] = {
 				0xFFFC0000,
@@ -365,9 +366,9 @@ struct S2DEXCoordCorrector
 			};
 			CorrectorsB03_16 = reinterpret_cast<const s16*>(CorrectorsB03);
 			O3 = (gSP.objRendermode & G_OBJRM_BILERP) >> 1;
-			B0 = CorrectorsB03_16[(0 + O3) ^ 1];
-			B2 = CorrectorsB03_16[(2 + O3) ^ 1];
-			B3 = CorrectorsB03_16[(3 + O3) ^ 1];
+			B0 = CorrectorsB03_16[(0 + O3) ^ RDRAM_ELEM16_XOR];
+			B2 = CorrectorsB03_16[(2 + O3) ^ RDRAM_ELEM16_XOR];
+			B3 = CorrectorsB03_16[(3 + O3) ^ RDRAM_ELEM16_XOR];
 			B5 = 0;
 			B7 = 0;
 		}
@@ -1058,7 +1059,7 @@ void BgRect1CycStripped(u32 _bgAddr)
 			0x04000000
 		};
 		const u16 *  aFormat16 = reinterpret_cast<const u16*>(aFormat);
-		u16 L = aFormat16[objBg.imageFmt ^ 1];
+		u16 L = aFormat16[objBg.imageFmt ^ RDRAM_ELEM16_XOR];
 		u32 M = aSize[objBg.imageSiz];
 		u16 N = ((objBg.frameW * objBg.scaleW) >> 7) + (K << 5);
 		u16 O = N;
@@ -1381,9 +1382,9 @@ void BgRectCopyStripped(u32 _bgAddr)
 	};
 	const u16 * aSize16 = reinterpret_cast<const u16*>(aSize);
 	u16 imageSzIdx = objBg.imageSiz << 2;
-	u16 N0 = aSize16[(0 + imageSzIdx) ^ 1];
-	u16 N1 = aSize16[(1 + imageSzIdx) ^ 1];
-	u16 N2 = aSize16[(2 + imageSzIdx) ^ 1];
+	u16 N0 = aSize16[(0 + imageSzIdx) ^ RDRAM_ELEM16_XOR];
+	u16 N1 = aSize16[(1 + imageSzIdx) ^ RDRAM_ELEM16_XOR];
+	u16 N2 = aSize16[(2 + imageSzIdx) ^ RDRAM_ELEM16_XOR];
 	G = (G * 0x4000) >> 16;
 	u16 O = (N0 & H) + Cw;
 	u32 P = ((N1 * H) >> 16) + objBg.tmemSizeW * G;

@@ -5,6 +5,7 @@
 
 #include "DepthBufferToRDRAM.h"
 #include "WriteToRDRAM.h"
+#include "../endian_rdram.h"
 #include "MemoryStatus.h"
 
 #include <FrameBuffer.h>
@@ -256,7 +257,7 @@ bool DepthBufferToRDRAM::_copy(u32 _startAddress, u32 _endAddress)
 						   ptr_dst,
 						   &DepthBufferToRDRAM::_FloatToUInt16,
 						   dummyTester<f32>,
-						   1,
+						   RDRAM_ELEM16_XOR,
 						   width,
 						   height,
 						   numPixels,
