@@ -1,3 +1,8 @@
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
 #include <algorithm>
 #include "endian_rdram.h"
 #include <cstring>
@@ -46,6 +51,9 @@ void _ProcessDList()
 		RSP.w0 = *(u32*)&RDRAM[RSP.PC[RSP.PCi]];
 		RSP.w1 = *(u32*)&RDRAM[RSP.PC[RSP.PCi] + 4];
 		RSP.cmd = _SHIFTR(RSP.w0, 24, 8);
+#if defined(RMG_WIIU_PROBES)
+		WIIU_PROBE_DLIST_CMD(RSP.PC[RSP.PCi], RSP.w0, RSP.w1);
+#endif
 
 #ifdef DEBUG_DUMP
 		DebugMsg(DEBUG_LOW, "0x%08lX: CMD=0x%02lX W0=0x%08lX W1=0x%08lX\n", RSP.PC[RSP.PCi], _SHIFTR(RSP.w0, 24, 8), RSP.w0, RSP.w1);

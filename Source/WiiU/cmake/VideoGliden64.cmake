@@ -56,6 +56,8 @@ set(GLIDEN_SOURCES
     mupenplus/MupenPlusAPIImpl.cpp mupenplus/Config_mupenplus.cpp
     Graphics/OpenGLContext/mupen64plus/mupen64plus_DisplayWindow.cpp
     TxFilterStub.cpp
+    wiiu_probe.cpp
+    wiiu_present.cpp
 )
 list(TRANSFORM GLIDEN_SOURCES PREPEND ${GLIDEN_ROOT}/)
 
@@ -71,6 +73,10 @@ target_include_directories(gliden64_raw PRIVATE ${GLIDEN_ROOT} ${GLIDEN_ROOT}/in
 target_compile_definitions(gliden64_raw PRIVATE MUPENPLUSAPI TXFILTER_LIB M64P_BIG_ENDIAN NOHQ)
 target_compile_options(gliden64_raw PRIVATE -O2 -fvisibility=hidden -w -fpermissive)
 # Keep the Wii U macros of the toolchain (__WIIU__), GLFunctions.cpp selects the gx2gl loader from them.
+
+if(RMG_WIIU_PROBES)
+    target_compile_definitions(gliden64_raw PRIVATE RMG_WIIU_PROBES)
+endif()
 
 # Merge into one object with the gliden64_ prefix (see StaticPlugin.cmake).
 wiiu_static_plugin(wiiu_gliden64 PREFIX gliden64 LIBRARY gliden64_raw)

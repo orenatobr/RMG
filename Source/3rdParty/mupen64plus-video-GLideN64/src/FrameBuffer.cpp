@@ -18,6 +18,11 @@
 #include "FrameBufferInfo.h"
 #include "Log.h"
 #include "MemoryStatus.h"
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
 
 #include "BufferCopy/ColorBufferToRDRAM.h"
 #include "BufferCopy/DepthBufferToRDRAM.h"
@@ -168,6 +173,11 @@ void FrameBuffer::init(u32 _address, u16 _format, u16 _size, u16 _width, bool _c
 	m_swapCount = dwnd().getBuffersSwapCount();
 
 	const u16 maxHeight = VI_GetMaxBufferHeight(_width);
+	WIIU_PROBE_FB_INIT(_address, _width, m_height, m_scale, _size, _format,
+	                   static_cast<unsigned int>(_width * m_scale), static_cast<unsigned int>(maxHeight * m_scale),
+	                   VI.width, VI.height, *REG.VI_STATUS, *REG.VI_X_SCALE, *REG.VI_Y_SCALE,
+	                   *REG.VI_V_START, *REG.VI_H_START, gDP.colorImage.width, gDP.colorImage.address,
+	                   dwnd().getScaleX(), dwnd().getScaleY(), dwnd().getWidth(), dwnd().getHeight());
 	_initTexture(_width, maxHeight, _format, _size, m_pTexture);
 
 	if (config.video.multisampling != 0) {
@@ -179,10 +189,22 @@ void FrameBuffer::init(u32 _address, u16 _format, u16 _size, u16 _width, bool _c
 		m_resolveFBO = gfxContext.createFramebuffer();
 		_setAndAttachTexture(m_resolveFBO, m_pResolveTexture, 0, false);
 		assert(!gfxContext.isFramebufferError());
+#ifdef __WIIU__
+		/* RMG Wii U: the resolve target starts undefined as well; clear it like the colour target below. */
+		gfxContext.bindFramebuffer(bufferTarget::FRAMEBUFFER, m_resolveFBO);
+		gfxContext.clearColorBuffer(0.0f, 0.0f, 0.0f, 0.0f);
+#endif
 
 		gfxContext.bindFramebuffer(bufferTarget::FRAMEBUFFER, m_FBO);
 	} else
 		_setAndAttachTexture(m_FBO, m_pTexture, 0, false);
+#ifdef __WIIU__
+	/* RMG Wii U: a new colour target starts with undefined contents (glTexImage2D with NULL data). Clear it explicitly,
+	 * so areas the game never draws read as zero. */
+	gfxContext.bindFramebuffer(bufferTarget::FRAMEBUFFER, m_FBO);
+	gfxContext.clearColorBuffer(0.0f, 0.0f, 0.0f, 0.0f);
+	WIIU_PROBE_FB_CLEARED(static_cast<unsigned int>(static_cast<u32>(m_FBO)), m_pTexture->width, m_pTexture->height);
+#endif
 
 //	gfxContext.clearColorBuffer(0.0f, 0.0f, 0.0f, 0.0f);
 }
@@ -1092,6 +1114,39 @@ void FrameBufferList::_renderScreenSizeBuffer()
 	const s32 hOffset = (screenWidth - wndWidth) / 2;
 	const s32 vOffset = (screenHeight - wndHeight) / 2 + wndHeightOffset;
 	s32 dstCoord[4] = { hOffset, vOffset, hOffset + static_cast<s32>(wndWidth), vOffset + static_cast<s32>(wndHeight) };
+#ifdef __WIIU__
+	/* RMG Wii U: the present fills the whole TV buffer. The source stays the window content rect; only the
+	 * destination changes. */
+	/* The TV width and height are one pair: both come from the TV buffer, or both from the screen size. The window
+	 * height offset does not apply, because the TV present covers the whole TV buffer. */
+	u32 tvW = dwnd().getTvWidth();
+	u32 tvH = dwnd().getTvHeight();
+	if (tvW == 0 || tvH == 0) {
+		tvW = screenWidth;
+		tvH = screenHeight;
+	}
+	if (tvW == 0 || tvH == 0) {
+		/* Unusable TV size (no TV buffer and no screen size): present into 640x480 so the letterbox math stays valid. */
+		dwnd().reportTvFallback(tvW, tvH);
+		tvW = 640;
+		tvH = 480;
+	}
+	const s32 tvWidth = static_cast<s32>(tvW);
+	const s32 tvHeight = static_cast<s32>(tvH);
+	/* Keep the configured aspect inside the TV: 4:3 or 16:9 centred with black bars, stretch fills the TV. */
+	s32 dstWidth = tvWidth;
+	if (config.frameBufferEmulation.aspect == Config::a43 || config.frameBufferEmulation.aspect == Config::aAdjust43)
+		dstWidth = std::min(tvWidth, tvHeight * 4 / 3);
+	else if (config.frameBufferEmulation.aspect == Config::a169 || config.frameBufferEmulation.aspect == Config::aAdjust169)
+		dstWidth = std::min(tvWidth, tvHeight * 16 / 9);
+	if (dstWidth < 1)
+		dstWidth = 1;
+	const s32 dstLeft = (tvWidth - dstWidth) / 2;
+	dstCoord[0] = dstLeft;
+	dstCoord[1] = 0;
+	dstCoord[2] = dstLeft + dstWidth;
+	dstCoord[3] = tvHeight;
+#endif
 
 	gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, ObjectHandle::defaultFramebuffer);
 
@@ -1108,9 +1163,21 @@ void FrameBufferList::_renderScreenSizeBuffer()
 	blitParams.dstY0 = dstCoord[1];
 	blitParams.dstX1 = dstCoord[2];
 	blitParams.dstY1 = dstCoord[3];
+#ifdef __WIIU__
+	blitParams.dstWidth = tvW;
+	blitParams.dstHeight = tvH;
+#else
 	blitParams.dstWidth = screenWidth;
 	blitParams.dstHeight = screenHeight + wndHeightOffset;
+#endif
+#ifdef __WIIU__
+	/* RMG Wii U: the drawn rect is the TV aspect area inside the TV (dstCoord), so a 640x480 frame into 1920x1080 is an
+	 * upscale: NEAREST keeps the pixels crisp unless hybrid filter is on. */
+	const bool downscale = blitParams.srcWidth >= static_cast<u32>(dstCoord[2] - dstCoord[0]) ||
+	                       blitParams.srcHeight >= static_cast<u32>(dstCoord[3] - dstCoord[1]);
+#else
 	const bool downscale = blitParams.srcWidth >= blitParams.dstWidth || blitParams.srcHeight >= blitParams.dstHeight;
+#endif
 	blitParams.filter = downscale || config.generalEmulation.enableHybridFilter > 0 ?
 		textureParameters::FILTER_LINEAR :
 		textureParameters::FILTER_NEAREST; //upscale; hybridFilter disabled

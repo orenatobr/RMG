@@ -1,6 +1,11 @@
 #include <algorithm>
 #include <assert.h>
 #include <Log.h>
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
 #include <Config.h>
 #include <Graphics/Parameters.h>
 #include "opengl_ContextImpl.h"
@@ -180,6 +185,14 @@ void ContextImpl::setBlendColor(f32 _red, f32 _green, f32 _blue, f32 _alpha)
 void ContextImpl::clearColorBuffer(f32 _red, f32 _green, f32 _blue, f32 _alpha)
 {
 	CachedEnable * enableScissor = m_cachedFunctions->getCachedEnable(graphics::enable::SCISSOR_TEST);
+#ifdef __WIIU__
+	/* RMG Wii U: the clear must cover the whole target, whatever state the caller left. Scissor is turned off and the
+	 * colour mask forced on for the clear; the previous scissor enable and colour mask are restored afterwards. */
+	const GLboolean scissorWas = glIsEnabled(GL_SCISSOR_TEST);
+	GLboolean maskWas[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+	glGetBooleanv(GL_COLOR_WRITEMASK, maskWas);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+#endif
 	enableScissor->enable(false);
 
 	if (m_glInfo.isGLES2) {
@@ -189,7 +202,13 @@ void ContextImpl::clearColorBuffer(f32 _red, f32 _green, f32 _blue, f32 _alpha)
 		GLfloat values[4] = {_red, _green, _blue, _alpha};
 		glClearBufferfv(GL_COLOR, 0, values);
 	}
+	WIIU_PROBE_CLEAR(_red, _green, _blue, _alpha);
 
+#ifdef __WIIU__
+	glColorMask(maskWas[0], maskWas[1], maskWas[2], maskWas[3]);
+	enableScissor->enable(scissorWas != GL_FALSE);
+	return;
+#endif
 	enableScissor->enable(true);
 }
 

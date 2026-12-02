@@ -1,6 +1,10 @@
 #include <stdio.h>
 #include <cstdlib>
 #include <Graphics/Context.h>
+#ifdef __WIIU__
+#include <whb/gfx.h>
+#include <coreinit/debug.h>
+#endif
 #include <Graphics/OpenGLContext/GLFunctions.h>
 #include <Graphics/OpenGLContext/opengl_Utils.h>
 #include <Graphics/OpenGLContext/ThreadedOpenGl/opengl_Wrapper.h>
@@ -43,6 +47,8 @@ private:
 #ifdef M64P_GLIDENUI
 	bool _supportsWithRateFunctions = true;
 #endif // M64P_GLIDENUI
+
+
 	graphics::ObjectHandle _getDefaultFramebuffer() override;
 };
 
@@ -79,7 +85,11 @@ void DisplayWindowMupen64plus::_setAttributes()
 
 bool DisplayWindowMupen64plus::_start()
 {
+#ifdef __WIIU__
+	FunctionWrapper::setThreadedMode(false); /* RMG Wii U: the probes cover only the direct (non threaded) GL path */
+#else
 	FunctionWrapper::setThreadedMode(config.video.threadedVideo);
+#endif
 	auto returnValue = FunctionWrapper::CoreVideo_Init();
 	if (returnValue != M64ERR_SUCCESS) {
 		LOG(LOG_ERROR, "Error in CoreVideo_Init. Error code: %d", returnValue);
@@ -95,6 +105,27 @@ bool DisplayWindowMupen64plus::_start()
 	m_screenRefresh = config.video.fullscreenRefresh;
 
 	_getDisplaySize();
+#ifdef __WIIU__
+	/* RMG Wii U: the window keeps the core size (640x480). Only the present destination uses the TV size
+	 * (FrameBufferList::_renderScreenSizeBuffer); the window size also sets the scale and the source rect. */
+	m_tvWidth = 0;
+	m_tvHeight = 0;
+	const GX2ColorBuffer *tv = WHBGfxGetTVColourBuffer();
+	const bool tvUsable = tv != nullptr && tv->surface.image != nullptr && tv->surface.width > 0 && tv->surface.height > 0;
+	if (tvUsable) {
+		m_tvWidth = tv->surface.width;
+		m_tvHeight = tv->surface.height;
+	} else {
+		OSReport("[video] TV size unavailable, using %ux%u\n", m_screenWidth, m_screenHeight);
+	}
+	static bool s_tvLogged = false;
+	if (!s_tvLogged) {
+		s_tvLogged = true;
+		OSReport("[video] WHB TV colour buffer ptr=%p image=%p width=%u height=%u used=%d\n",
+		         static_cast<const void *>(tv), tv ? static_cast<const void *>(tv->surface.image) : nullptr,
+		         tv ? tv->surface.width : 0u, tv ? tv->surface.height : 0u, tvUsable ? 1 : 0);
+	}
+#endif
 	_setBufferSize();
 
 	LOG(LOG_VERBOSE, "Setting video mode %dx%d", m_screenWidth, m_screenHeight);
@@ -302,3 +333,14 @@ graphics::ObjectHandle DisplayWindowMupen64plus::_getDefaultFramebuffer()
 		return graphics::ObjectHandle(CoreVideo_GL_GetDefaultFramebuffer());
 	return graphics::ObjectHandle::null;
 }
+
+#ifdef __WIIU__
+void DisplayWindow::reportTvFallback(u32 width, u32 height) const
+{
+	static bool s_reported = false;
+	if (s_reported)
+		return;
+	s_reported = true;
+	OSReport("[video] present destination: TV size unusable (%ux%u), using 640x480\n", width, height);
+}
+#endif

@@ -1,3 +1,8 @@
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
 #include <math.h>
 
 #include "endian_rdram.h"
@@ -291,6 +296,9 @@ void gSPViewport( u32 v )
 	gSP.viewport.height	= fabs(gSP.viewport.vscale[1] * 2);
 	gSP.viewport.nearz	= gSP.viewport.vtrans[2] - gSP.viewport.vscale[2];
 	gSP.viewport.farz	= (gSP.viewport.vtrans[2] + gSP.viewport.vscale[2]) ;
+#if defined(RMG_WIIU_PROBES)
+	WIIU_PROBE_VIEWPORT(&RDRAM[address], gSP.viewport.vscale, gSP.viewport.vtrans);
+#endif
 
 	gSP.changed |= CHANGED_VIEWPORT;
 

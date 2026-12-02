@@ -33,6 +33,11 @@ public:
 	u32 getWidth() const { return m_width; }
 	u32 getHeight() const { return m_height; }
 	u32 getScreenWidth() const { return m_screenWidth; }
+	/* RMG Wii U: size of the TV colour buffer, 0 when unknown. The present fills the whole TV. */
+	u32 getTvWidth() const { return m_tvWidth; }
+	/* RMG Wii U: logs an unusable TV size on the present path (defined in the Mupen64plus display window file). */
+	void reportTvFallback(u32 width, u32 height) const;
+	u32 getTvHeight() const { return m_tvHeight; }
 	u32 getScreenHeight() const { return m_screenHeight; }
 	u32 getHeightOffset() const { return m_heightOffset; }
 	bool isFullscreen() const { return m_bFullscreen; }
@@ -59,6 +64,8 @@ protected:
 	u32 m_height = 0;
 	u32 m_heightOffset = 0;
 	u32 m_screenWidth = 0;
+	u32 m_tvWidth = 0;
+	u32 m_tvHeight = 0;
 	u32 m_screenHeight = 0;
 	u32 m_screenRefresh = 0;
 	u32 m_resizeWidth = 0;

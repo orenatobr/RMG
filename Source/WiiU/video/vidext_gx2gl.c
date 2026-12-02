@@ -9,6 +9,11 @@
  */
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
+
+#if defined(RMG_WIIU_PROBES)
+#include <gl/gl.h>
+#endif
 
 #include "m64p_frontend.h"
 #include "m64p_types.h"
@@ -160,11 +165,67 @@ void wiiu_vidext_set_swap_hook(void (*hook)(void *user), void *user)
     g_swap_hook_user = user;
 }
 
+#if defined(RMG_WIIU_PROBES)
+/* Diagnostic probe, every 60 frames, called before the swap hook so the hook cannot change what is sampled.
+ * It drains the whole GL error queue (logging every flag) before and after a grid of reads across the centre
+ * of the viewport, so the errors and pixels belong to the frame GLideN64 just drew. Remove when verified. */
+static void vx_log_errors(const char *when, unsigned int frame)
+{
+    GLenum err;
+    unsigned int total = 0;
+    char line[160];
+    size_t used = 0;
+
+    line[0] = '\0';
+    /* Drain the whole queue, log only the first few flags. */
+    while ((err = glGetError()) != GL_NO_ERROR) {
+        if (total < 8) {
+            int n = snprintf(line + used, sizeof(line) - used, " 0x%x", (unsigned int)err);
+            if (n > 0 && used + (size_t)n < sizeof(line))
+                used += (size_t)n;
+        }
+        ++total;
+    }
+    if (total > 0)
+        WIIU_VIDEO_LOG("probe swap_n=%u %s errors (%u):%s", frame, when, total, line);
+}
+
+static void vx_probe_frame(void)
+{
+    static unsigned int s_frame = 0;
+    const unsigned int frame = s_frame++;
+    GLint fb = -1;
+    GLint vp[4] = {0, 0, 0, 0};
+    int gx, gy;
+
+    if ((frame % 60) != 0)
+        return;
+    vx_log_errors("before-read", frame);
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &fb);
+    glGetIntegerv(GL_VIEWPORT, vp);
+    for (gy = -1; gy <= 1; ++gy) {
+        for (gx = -1; gx <= 1; ++gx) {
+            unsigned char px[4] = {0, 0, 0, 0};
+            const int x = vp[0] + vp[2] / 2 + gx * (vp[2] / 8);
+            const int y = vp[1] + vp[3] / 2 + gy * (vp[3] / 8);
+            glReadPixels(x, y, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+            WIIU_VIDEO_LOG("probe swap_n=%u sample(%d,%d)=%u,%u,%u,%u", frame, x, y, px[0], px[1], px[2], px[3]);
+        }
+    }
+    WIIU_VIDEO_LOG("probe swap_n=%u fb=%d vp=%d,%d,%d,%d", frame, (int)fb, (int)vp[0], (int)vp[1], (int)vp[2],
+                   (int)vp[3]);
+    vx_log_errors("after-read", frame);
+}
+#endif
+
 /* Called from VidExt_GL_SwapBuffers after GLideN64 finished the frame, before GX2GL_Present, with the
  * GX2GL context current. The hook may draw GL or present itself, so it can change GL state: nothing here
  * assumes GL state is unchanged when it returns. A hook that calls SwapBuffers again does not re-enter. */
 static m64p_error vx_GLSwapBuf(void)
 {
+#if defined(RMG_WIIU_PROBES)
+    vx_probe_frame();
+#endif
     if (g_swap_hook != NULL && !g_in_swap_hook) {
         g_in_swap_hook = 1;
         g_swap_hook(g_swap_hook_user);
