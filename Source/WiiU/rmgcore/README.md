@@ -20,7 +20,7 @@ wiiu_register_library("RMG-Input.so", wiiu_rmg_input_table);
   16 libraries, registering a name again replaces its table. Call it before `CoreInit()`.
 - `CoreOpenLibrary(path)` maps `path.filename()` to the registry, so only registered names can ever be loaded.
 - `wiiu_core_symbols` is generated at configure time from `mupen64plus-core/src/api/api_export.ver`, so the table
-  always matches what the core exports (`PluginGetVersion` is skipped, the core does not define it).
+  always matches what the core exports, including `PluginGetVersion`, which plugins call through the core handle.
 - The core library is registered as `mupen64plus.so`, `CoreInit()` looks it up under that name.
 
 ## Directory layout (`Directories.cpp`)
