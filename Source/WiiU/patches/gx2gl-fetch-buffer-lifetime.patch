@@ -1,0 +1,94 @@
+--- a/src/core/gl_buffer.cpp
++++ b/src/core/gl_buffer.cpp
+@@ -3,6 +3,7 @@
+ #include "endian/endian.h"
+ 
+ #include <gx2r/buffer.h>
++#include <gx2/event.h>
+ 
+ #include <stdint.h>
+ #include <stdlib.h>
+@@ -143,6 +144,8 @@
+ 
+ static void destroy_gx2r_buffer(GX2RBuffer *gx2, bool *owned) {
+   if (!gx2 || !owned || !*owned) return;
++  // The GPU may still be reading this storage from an earlier draw. Wait before freeing it.
++  GX2DrawDone();
+   GX2RDestroyBufferEx(gx2, (GX2RResourceFlags)0);
+   memset(gx2, 0, sizeof(*gx2));
+   *owned = false;
+--- a/src/core/gl_shader.cpp
++++ b/src/core/gl_shader.cpp
+@@ -18,2 +18,3 @@
+ #include <gx2/draw.h>
++#include <gx2/event.h>
+ #include <gx2/mem.h>
+@@ -238,6 +238,9 @@
+   void *dynamic_fetch_shader_program;
+   uint32_t dynamic_fetch_shader_program_size;
+   uint32_t dynamic_fetch_shader_attrib_count;
++  GX2AttribStream fetch_streams[GL33_MAX_VERTEX_ATTRIBS];
++  uint32_t fetch_stream_count;
++  bool fetch_streams_valid;
+   char *attrib_binding_names[GL33_MAX_VERTEX_ATTRIBS];
+ } GLProgram;
+ 
+@@ -1166,8 +1169,10 @@
+     gl_mem_free(GL_MEM_TYPE_MEM2, prog->owned_group.fetchShaderProgram);
+   }
+   if (prog->dynamic_fetch_shader_program) {
++    GX2DrawDone();
+     gl_mem_free(GL_MEM_TYPE_MEM2, prog->dynamic_fetch_shader_program);
+   }
++  prog->fetch_streams_valid = false;
+   release_compiled_shader(prog->linked_vertex_binary);
+   release_compiled_shader(prog->linked_pixel_binary);
+ 
+@@ -2511,7 +2516,9 @@
+   if (required_size == 0) return false;
+ 
+   if (!prog->dynamic_fetch_shader_program || prog->dynamic_fetch_shader_program_size != required_size) {
++    prog->fetch_streams_valid = false;
+     if (prog->dynamic_fetch_shader_program) {
++      GX2DrawDone();
+       gl_mem_free(GL_MEM_TYPE_MEM2, prog->dynamic_fetch_shader_program);
+       prog->dynamic_fetch_shader_program = NULL;
+     }
+@@ -2639,17 +2646,26 @@
+     return;
+   }
+ 
+-  memset(prog->dynamic_fetch_shader_program, 0, prog->dynamic_fetch_shader_program_size);
+-  GX2InitFetchShaderEx(&prog->dynamic_fetch_shader,
+-                       (uint8_t *)prog->dynamic_fetch_shader_program,
+-                       attrib_count,
+-                       streams,
+-                       GX2_FETCH_SHADER_TESSELLATION_NONE,
+-                       GX2_TESSELLATION_MODE_DISCRETE);
+-  DCFlushRange(prog->dynamic_fetch_shader_program, prog->dynamic_fetch_shader_program_size);
+-  GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER,
+-                prog->dynamic_fetch_shader_program,
+-                prog->dynamic_fetch_shader_program_size);
++  // RMG Wii U: the fetch shader depends only on the streams. Rewrite it only when they change, and wait for the GPU first:
++  // the storage may still be read by an earlier draw, and a rewrite (memset included) changes what it reads.
++  if (!prog->fetch_streams_valid || prog->fetch_stream_count != attrib_count ||
++      memcmp(prog->fetch_streams, streams, attrib_count * sizeof(streams[0])) != 0) {
++    GX2DrawDone();
++    memset(prog->dynamic_fetch_shader_program, 0, prog->dynamic_fetch_shader_program_size);
++    GX2InitFetchShaderEx(&prog->dynamic_fetch_shader,
++                         (uint8_t *)prog->dynamic_fetch_shader_program,
++                         attrib_count,
++                         streams,
++                         GX2_FETCH_SHADER_TESSELLATION_NONE,
++                         GX2_TESSELLATION_MODE_DISCRETE);
++    DCFlushRange(prog->dynamic_fetch_shader_program, prog->dynamic_fetch_shader_program_size);
++    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_SHADER,
++                  prog->dynamic_fetch_shader_program,
++                  prog->dynamic_fetch_shader_program_size);
++    memcpy(prog->fetch_streams, streams, attrib_count * sizeof(streams[0]));
++    prog->fetch_stream_count = attrib_count;
++    prog->fetch_streams_valid = true;
++  }
+   GX2SetFetchShader(&prog->dynamic_fetch_shader);
+ 
+   for (uint32_t i = 0; i < buffer_count; ++i) {

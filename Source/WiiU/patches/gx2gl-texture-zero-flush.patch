@@ -1,0 +1,34 @@
+# RMG Wii U: flush the zeroed texture storage (CPU writes) so the GPU reads zeros, not stale memory.
+# Marker: RMG Wii U: the zeroing is a CPU write. Flush it and invalidate the GPU view
+--- a/src/core/gl_texture.cpp
++++ b/src/core/gl_texture.cpp
+@@ -1806,6 +1806,9 @@
+     log_texture_step("rebuild_texture_storage: image allocation ok ptr=%p",
+                      new_texture.surface.image);
+     memset(new_texture.surface.image, 0, new_texture.surface.imageSize);
++    /* RMG Wii U: the zeroing is a CPU write. Flush it and invalidate the GPU view, or the GPU reads stale memory. */
++    DCFlushRange(new_texture.surface.image, new_texture.surface.imageSize);
++    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, new_texture.surface.image, new_texture.surface.imageSize);
+     log_texture_step("rebuild_texture_storage: image cleared");
+   }
+ 
+@@ -1824,6 +1827,9 @@
+     log_texture_step("rebuild_texture_storage: mip allocation ok ptr=%p",
+                      new_texture.surface.mipmaps);
+     memset(new_texture.surface.mipmaps, 0, new_texture.surface.mipmapSize);
++    /* RMG Wii U: flush the mip zeroing too (see the image zeroing above). */
++    DCFlushRange(new_texture.surface.mipmaps, new_texture.surface.mipmapSize);
++    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, new_texture.surface.mipmaps, new_texture.surface.mipmapSize);
+     log_texture_step("rebuild_texture_storage: mipmaps cleared");
+   }
+ 
+@@ -1952,6 +1958,9 @@
+       return false;
+     }
+     memset(new_texture.surface.image, 0, new_texture.surface.imageSize);
++    /* RMG Wii U: flush the zeroing (see rebuild_texture_storage). */
++    DCFlushRange(new_texture.surface.image, new_texture.surface.imageSize);
++    GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, new_texture.surface.image, new_texture.surface.imageSize);
+   }
+ 
+   free_texture_storage(tex);

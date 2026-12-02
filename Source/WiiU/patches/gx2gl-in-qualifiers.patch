@@ -1,0 +1,56 @@
+--- a/src/core/gx2gl_shader_compat.cpp
++++ b/src/core/gx2gl_shader_compat.cpp
+@@ -331,6 +331,11 @@
+     return false;
+   }
+   name_end = skip_whitespace(line, cursor);
++  /* RMG Wii U: a parameter line such as "in highp vec2 a, in highp vec2 b" is not a declaration. A real
++   * interface declaration ends with ';' (or an array size) right after its name. */
++  if (name_end < line.size() && line[name_end] != ';' && line[name_end] != '[') {
++    return false;
++  }
+   if (name_end < line.size() && line[name_end] == '[') {
+     size_t close = line.find(']', name_end + 1u);
+     int size = 0;
+@@ -905,6 +910,33 @@
+          source.substr(closing_brace);
+ }
+ 
++/* RMG Wii U: GLideN64 writes parameter lists such as "in highp vec2 a, in highp vec2 b". The compiler
++ * accepts "in" only on the first parameter of such a list, so the repeated qualifier is removed.
++ * Without a qualifier a parameter is "in" by default, so the meaning is unchanged. */
++static std::string strip_repeated_in_qualifiers(const std::string &source) {
++  std::string result;
++  result.reserve(source.size());
++  size_t i = 0;
++  while (i < source.size()) {
++    if (source[i] == ',') {
++      size_t j = i + 1;
++      while (j < source.size() && (source[j] == ' ' || source[j] == '\t')) ++j;
++      if (j + 2 < source.size() && source[j] == 'i' && source[j + 1] == 'n' &&
++          (source[j + 2] == ' ' || source[j + 2] == '\t')) {
++        size_t k = j + 2;
++        while (k < source.size() && (source[k] == ' ' || source[k] == '\t')) ++k;
++        result += ',';
++        result += source.substr(i + 1, j - (i + 1));
++        i = k;
++        continue;
++      }
++    }
++    result += source[i];
++    ++i;
++  }
++  return result;
++}
++
+ static std::string lower_fragment_coordinates(const std::string &source) {
+   if (source.find("gl_FragCoord") == std::string::npos ||
+       source.find("origin_upper_left") != std::string::npos) {
+@@ -1307,6 +1339,7 @@
+   }
+ 
+   rewritten_source = LowerDoWhileContinue(rewritten_source);
++  rewritten_source = strip_repeated_in_qualifiers(rewritten_source);
+   rewritten_source = add_cafeglsl_layout_extensions(rewritten_source);
+   if (shader_type == GL_FRAGMENT_SHADER) {
+     rewritten_source = lower_fragment_coordinates(rewritten_source);
