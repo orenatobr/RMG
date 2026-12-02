@@ -1,3 +1,4 @@
 [submodule "Source/3rdParty/gx2gl"]
 	path = Source/3rdParty/gx2gl
 	url = https://github.com/ExpansionPak/gx2gl
+	ignore = dirty
