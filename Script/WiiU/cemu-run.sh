@@ -22,7 +22,10 @@ PID=""
 cleanup() { [[ -n "$PID" ]] && kill "$PID" 2>/dev/null || true; rmdir "$LOCK" 2>/dev/null || true; }
 trap cleanup EXIT
 
-pkill -x Cemu 2>/dev/null || true; sleep 1
+# Never kill a Cemu that someone else started: wait (up to 20 minutes) until none is running.
+# touch keeps the lock fresh so another runner never treats it as stale while we wait.
+for _ in $(seq 1 600); do pgrep -x Cemu >/dev/null || break; touch "$LOCK"; sleep 2; done
+if pgrep -x Cemu >/dev/null; then echo "Cemu is still running (not started by this script), giving up" >&2; exit 1; fi
 "$CEMU" -g "$RPX" >/dev/null 2>&1 &
 PID=$!
 sleep "$SECS"
