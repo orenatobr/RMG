@@ -54,3 +54,8 @@ static inline void readDkrTriangleFields(const u8 *p, u16 *out)
 	out[6] = static_cast<u16>(d->s1); out[7] = static_cast<u16>(d->t1);
 	out[8] = static_cast<u16>(d->s2); out[9] = static_cast<u16>(d->t2);
 }
+
+static inline void copyHostBytes(u8 *rdram, u32 d, u32 s, u32 n)
+{
+	rdram_copy_host_bytes(rdram, d, s, n);
+}

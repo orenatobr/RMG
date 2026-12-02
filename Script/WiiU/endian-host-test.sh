@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Endian test driver for GLideN64 (see Source/WiiU/tests/endian/README.md).
-# usage: endian-host-test.sh golden | check | mutant | bits-be-on-le | uco
+# usage: endian-host-test.sh golden | check | mutant | bits-be-on-le | copy-emu | uco
 #   golden  build the reference (pre-endian commit, ENDIAN_REF_REV) on little endian and rewrite endian_golden.h
 #   check   build the current code on little endian and compare with endian_golden.h (must print RESULT PASS)
 #   mutant  same as check with a deliberately inverted 16 bit conversion (must print RESULT FAIL, exit 1)
@@ -29,6 +29,11 @@ golden)
 		"$WORK/ref/convert.cpp" "$TEST/endian_bits.cpp" "$TEST/endian_main.cpp"
 	"$WORK/golden_gen" "$TEST/endian_golden.h"
 	;;
+copy-emu)
+	# BE emulation of rdram_copy_host_bytes against the LE memcpy (see endian_copy_emul.cpp).
+	"$CXX" -std=c++14 -w -o "$WORK/copy_emul" "$TEST/endian_copy_emul.cpp"
+	"$WORK/copy_emul"
+	;;
 bits-be-on-le)
 	# Negative check for the gDP.h big endian layout: compile only the bitfield reader with M64P_BIG_ENDIAN on a little
 	# endian host. The reversed layout must FAIL against the explicit shift model, which proves the test can see layout
@@ -52,6 +57,19 @@ check|mutant)
 	"$WORK/endian_test" | tee "$WORK/$MODE.log"
 	status=${PIPESTATUS[0]}
 	set -e
+	if [[ "$MODE" == check ]]; then
+		# copy-emu is part of check: the source must exist, and its RESULT must pass.
+		if [[ ! -f "$TEST/endian_copy_emul.cpp" ]]; then
+			echo "RESULT FAIL: endian_copy_emul.cpp is missing (copy-emu check cannot run)" >&2
+			exit 1
+		fi
+		"$CXX" -std=c++14 -w -o "$WORK/copy_emul" "$TEST/endian_copy_emul.cpp"
+		set +e
+		"$WORK/copy_emul" | tee "$WORK/copy-emu.log"
+		copy_status=${PIPESTATUS[0]}
+		set -e
+		if [[ "$copy_status" -ne 0 && "$status" -eq 0 ]]; then status="$copy_status"; fi
+	fi
 	exit "$status"
 	;;
 uco)

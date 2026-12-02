@@ -373,12 +373,31 @@ static void runBitfieldCases(EndianSink &s)
 	}
 }
 
+static void runHostCopyCases(EndianSink &s)
+{
+	// Source and destination offsets differ modulo 4 on purpose: the LE memcpy and the BE helper must agree on the
+	// logical bytes, which a plain memcpy on big endian would not (see endian_tmem.h).
+	for (u32 seed = 1; seed <= 8; seed++) {
+		seedRand(600 + seed);
+		fillLogical();
+		fillRdramFromLogical();
+		const u32 n = 1 + nextRand() % 24;
+		const u32 d = 0x100 + nextRand() % 16;
+		const u32 src = 0x200 + nextRand() % 16;
+		copyHostBytes(g_rdram, d, src, n);
+		s.begin("rdram_host_copy");
+		for (u32 x = 0x100; x < 0x240; x++)
+			s.be8(g_rdram[x ^ RDRAM_BYTE_XOR]);
+	}
+}
+
 static void runEndianCases(EndianSink &s)
 {
 	RDRAM = g_rdram;
 	runViewportCases(s);
 	runStructCases(s);
 	runBitfieldCases(s);
+	runHostCopyCases(s);
 	runRdramMacroCases(s);
 	runUnswapCases(s);
 	runLoaderCases(s);

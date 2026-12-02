@@ -39,9 +39,12 @@ inline void tmem_copy_row_to_rdram16(u16 *rdramDst, u32 ulx, const u16 *tmemSrc,
 		rdramDst[(ulx + x) ^ RDRAM_ELEM16_XOR] = tmem_load_swapped_halfword(tmemSrc, x);
 }
 
-/* Copies n bytes the way a little endian memcpy(RDRAM + dstIdx, RDRAM + srcIdx, n) does on the host bytes. Host byte
- * x of a little endian host is N64 logical byte x ^ 3, so the host byte at x is read and written with the byte XOR
- * of the big endian (identity) host. On little endian this is exactly memcpy. */
+/* Copies n bytes the way a little endian memcpy(RDRAM + dstIdx, RDRAM + srcIdx, n) does. On little endian host index x
+ * holds N64 logical byte x ^ 3, so the copy moves logical bytes (srcIdx + i) ^ 3 to (dstIdx + i) ^ 3. The helper
+ * addresses the same logical bytes on big endian (the host index equals the logical index there), so the N64 result is
+ * the same on both hosts. A plain memcpy over host indices is NOT equivalent on big endian when dstIdx and srcIdx differ
+ * modulo 4 (checked by the endian_host check, case rdram_host_copy). On little endian ((x ^ 3) ^ 3) is x, so the
+ * helper is exactly memcpy. */
 inline void rdram_copy_host_bytes(u8 *rdram, u32 dstIdx, u32 srcIdx, u32 n)
 {
 	for (u32 i = 0; i < n; i++)
