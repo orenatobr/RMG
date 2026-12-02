@@ -188,6 +188,11 @@ namespace moodycamel {
 #else
 // Use standard library of atomics
 #include <atomic>
+#if defined(__WIIU__)
+#include <coreinit/semaphore.h>
+#include <coreinit/thread.h>
+#include <coreinit/time.h>
+#endif
 
 namespace moodycamel {
 
@@ -558,6 +563,67 @@ namespace moodycamel
 				while (count-- > 0)
 				{
 					sem_post(&m_sema);
+				}
+			}
+		};
+#elif defined(__WIIU__)
+		//---------------------------------------------------------
+		// Semaphore (Wii U, coreinit OSSemaphore) [RMG Wii U port]
+		//---------------------------------------------------------
+		class Semaphore
+		{
+		private:
+			OSSemaphore m_sema;
+
+			Semaphore(const Semaphore& other);
+			Semaphore& operator=(const Semaphore& other);
+
+		public:
+			AE_NO_TSAN Semaphore(int initialCount = 0)
+			{
+				OSInitSemaphore(&m_sema, initialCount);
+			}
+
+			AE_NO_TSAN ~Semaphore()
+			{
+			}
+
+			void wait() AE_NO_TSAN
+			{
+				OSWaitSemaphore(&m_sema);
+			}
+
+			bool try_wait() AE_NO_TSAN
+			{
+				return OSTryWaitSemaphore(&m_sema) > 0; // returns the previous count, success means it was positive
+			}
+
+			bool timed_wait(std::uint64_t usecs) AE_NO_TSAN
+			{
+				// Polling with a short sleep: coreinit has no timed semaphore wait.
+				// Clamp before converting so a huge timeout cannot overflow the deadline sum.
+				const std::uint64_t max_usecs = 0x7fffffffffffULL / 1000ULL;
+				if (usecs > max_usecs)
+					usecs = max_usecs;
+				const OSTime deadline = OSGetTime() + OSMicrosecondsToTicks(usecs);
+				while (true) {
+					if (try_wait())
+						return true;
+					if (OSGetTime() >= deadline)
+						return false;
+					OSSleepTicks(OSMicrosecondsToTicks(100));
+				}
+			}
+
+			void signal() AE_NO_TSAN
+			{
+				OSSignalSemaphore(&m_sema);
+			}
+
+			void signal(int count) AE_NO_TSAN
+			{
+				while (count-- > 0) {
+					OSSignalSemaphore(&m_sema);
 				}
 			}
 		};

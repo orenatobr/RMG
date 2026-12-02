@@ -1,4 +1,5 @@
 #include "convert.h"
+#include "endian_rdram.h"
 
 const volatile unsigned char Five2Eight[32] =
 {
@@ -101,6 +102,13 @@ const volatile unsigned char One2Eight[2] =
 
 void UnswapCopyWrap(const u8 *src, u32 srcIdx, u8 *dest, u32 destIdx, u32 destMask, u32 numBytes)
 {
+#if RDRAM_IS_BIG_ENDIAN
+	// RMG Wii U: RDRAM is in N64 byte order, so the little endian dword reversal below is an identity copy.
+	// Logical N64 byte (srcIdx + i) lives at src[(srcIdx + i) ^ RDRAM_BYTE_XOR]. Same bytes as the LE path.
+	// Known divergence: typed 16/32 bit TMEM views of these bytes differ from the LE host (see report).
+	for (u32 i = 0; i < numBytes; i++)
+		dest[(destIdx + i) & destMask] = src[(srcIdx + i) ^ RDRAM_BYTE_XOR];
+#else
 	// copy leading bytes
 	u32 leadingBytes = srcIdx & 3;
 	if (leadingBytes != 0) {
@@ -138,6 +146,7 @@ void UnswapCopyWrap(const u8 *src, u32 srcIdx, u8 *dest, u32 destIdx, u32 destMa
 			--srcIdx;
 		}
 	}
+#endif // RDRAM_IS_BIG_ENDIAN
 }
 
 void DWordInterleaveWrap(u32 *src, u32 srcIdx, u32 srcMask, u32 numQWords)

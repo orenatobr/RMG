@@ -54,3 +54,7 @@ target_include_directories(rmg_rmgcore_boot PRIVATE ${RMG_CORE_DIR})
 target_link_libraries(rmg_rmgcore_boot PRIVATE rmg_core rmgcore_core_symbols wiiu_input_plugin wiiu_audio_plugin m64p_core wut)
 wut_create_rpx(rmg_rmgcore_boot)
 # ---- END RMG-Core static port (rmgcore) ----
+
+# >>> rmg video (owner: video engineer): RSP HLE + GLideN64 static plugins and harness
+include(cmake/Video.cmake)
+# <<< rmg video

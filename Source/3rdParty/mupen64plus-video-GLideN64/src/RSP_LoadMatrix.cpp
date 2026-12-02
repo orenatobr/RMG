@@ -1,4 +1,5 @@
 #include <string.h>
+#include "endian_rdram.h"
 #include "RSP.h"
 #include "3DMath.h"
 
@@ -21,7 +22,7 @@ bool RSP_LoadMatrix( f32 mtx[4][4], u32 address )
 	for (u32 i = 0; i < 4; i++) {
 		for (u32 j = 0; j < 4; j++) {
 			// Halfwords are swapped within each 32-bit word of RDRAM, hence j ^ 1.
-			const u32 element = (i * 4 + (j ^ 1)) * 2;
+			const u32 element = (i * 4 + (j ^ RDRAM_ELEM16_XOR)) * 2;
 			s16 integer;
 			u16 fraction;
 			memcpy(&integer, src + element, sizeof(integer));

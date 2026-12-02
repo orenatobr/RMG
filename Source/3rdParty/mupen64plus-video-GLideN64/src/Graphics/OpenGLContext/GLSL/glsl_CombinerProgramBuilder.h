@@ -76,8 +76,14 @@ public:
 
 	virtual bool isObsolete() const = 0;
 
+#ifdef __WIIU__
+	// Wii U: single threaded renderer, and wut/elf2rpl has no TLS relocations.
+	static u32 s_cycleType;
+	static TextureConvert s_textureConvert;
+#else
 	static thread_local u32 s_cycleType;
 	static thread_local TextureConvert s_textureConvert;
+#endif
 
 protected:
 	virtual const ShaderPart * getVertexShaderTexturedRect() const = 0;

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "endian_rdram.h"
 #include <algorithm>
 #include <cmath>
 #include "GLideN64.h"
@@ -750,7 +751,7 @@ void gDPLoadTLUT( u32 tile, u32 uls, u32 ult, u32 lrs, u32 lrt )
 	int i = 0;
 	while (i < count) {
 		for (u16 j = 0; (j < 16) && (i < count); ++j, ++i) {
-			dest[(destIdx | 0x0400) & 0x07FF] = swapword(*reinterpret_cast<u16*>(RDRAM + (address ^ 2)));
+			dest[(destIdx | 0x0400) & 0x07FF] = swapword(*reinterpret_cast<u16*>(RDRAM + (address ^ RDRAM_HALF_XOR)));
 			address += 2;
 			destIdx += 4;
 		}

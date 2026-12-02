@@ -15,8 +15,16 @@
 
 namespace glsl {
 
+#ifndef __WIIU__
 thread_local u32 CombinerProgramBuilder::s_cycleType = G_CYC_1CYCLE;
+#else
+u32 CombinerProgramBuilder::s_cycleType = G_CYC_1CYCLE;
+#endif
+#ifndef __WIIU__
 thread_local TextureConvert CombinerProgramBuilder::s_textureConvert;
+#else
+TextureConvert CombinerProgramBuilder::s_textureConvert;
+#endif
 
 /*---------------_compileCombiner-------------*/
 

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../endian_rdram.h"
 #include <algorithm>
 
 #include "ColorBufferToRDRAM.h"
@@ -278,7 +279,7 @@ void copyWhiteToRDRAM(FrameBuffer * _pBuffer)
 
 		for (u32 y = 0; y < VI.height; ++y) {
 			for (u32 x = 0; x < VI.width; ++x) {
-				ptr_dst[(x + y*VI.width) ^ 1] = 0xFFFF;
+				ptr_dst[(x + y*VI.width) ^ RDRAM_ELEM16_XOR] = 0xFFFF;
 			}
 		}
 	}
