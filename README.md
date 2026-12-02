@@ -16,6 +16,15 @@ The Wii U front-end takes its layout inspiration from
 The port is under development. See the [Wii U port notes](Source/WiiU/README.md) for the current state,
 build instructions and known limitations.
 
+Known limitations in short: the port runs the interpreter only (no dynarec), the threaded video path is off, the
+uniform declaration order is a workaround for a gx2gl uniform-block issue, `glTexStorage2D` crashes under Cemu, and the
+Wii U depth-write default is pending device verification. Developer probes are opt-in (`RMG_WIIU_PROBES`).
+
+Verification status: the UI screens, the boot of the games, the endian conversions (369 golden cases) and the shader
+interface and uniform ordering host tests are verified. A recognisable game picture has not yet been observed under
+Cemu with the uniform ordering workaround, and performance on a real console is unverified (interpreter only).
+Treat the builds as a development preview.
+
 ## Releases
 
 Each release publishes two artifacts built from `main`:

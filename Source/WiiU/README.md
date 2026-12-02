@@ -44,6 +44,40 @@ The Cemu virtual SD card (`~/Library/Application Support/Cemu/sdcard`) maps to `
 
 ## Known limitations
 
+* The interpreter only: the core runs without a dynarec on Wii U, and the threaded video wrapper is forced off
+  (`DisplayWindowMupen64plus`), so GLideN64 draws on the emulation thread.
+* **Uniform declaration order (workaround).** The GX2 uniform block used by GLideN64's combiner programs delivers vec4
+  uniforms that follow a vec2 wrongly when they are declared in the source order (see the uniform findings below).
+  `sortUniformDeclarations` (glsl_WiiUVaryings.h) moves the top-level `uniform` declarations of the vertex and fragment
+  texts of every combiner program to a block sorted by size, before the interface match. It skips comments, strings and
+  `#if` blocks, and leaves a declaration that does not end on its line untouched. The root cause is in gx2gl (the
+  virtual uniform block offsets and the way vec4 after vec2 is laid out), and is not fixed there yet.
+* **gx2gl ignores some state.** gx2gl does not map `noperspective`, `flat`, `smooth` or `centroid` to the interpolation
+  registers (its compat layer strips them), and it honours cull only through the GX2 cull-only control, so GLideN64 relies
+  on the default (perspective) interpolation and the cull state it sets for rect draws.
+* **glTexStorage2D crashes Cemu** (SIGBUS in the test harness). GLideN64 does not call it, so the port avoids it.
+* **Depth write on Wii U (pending device verification).** `enableFragmentDepthWrite` is the upstream default (1) on
+  Wii U. An earlier experiment forced it to 0 because a CafeGLSL depth export was suspected to clobber colour output
+  0; that suspicion was not measured, so the default was restored. Check it on the device before relying on it.
+* Wii U frame presentation letterboxes into the TV buffer (4:3 or 16:9). The window height offset does not apply there.
+
+### Host tests
+
+* `Script/WiiU/endian-host-test.sh check`: the endian conversion checks against the golden table (369 cases) and the
+  copy-emu check (the BE branch of `rdram_copy_host_bytes` against the LE memcpy). Both must pass, and the mode fails
+  when `endian_copy_emul.cpp` is missing.
+* `Source/WiiU/tests/wiiu_varyings_test.cpp` (clang++ -std=c++14): the exact-interface matcher and the uniform
+  declaration sort, on the program 39 texts and a rect vertex shader.
+* `Source/WiiU/tests/run_ui_host_test.sh`: the UI host tests.
+
+### Probes (developer, opt-in)
+
+The Wii U probes are off in every normal build. To build them, configure with `-DRMG_WIIU_PROBES=ON` (see
+`Script/WiiU/build.sh` and `CMAKE_EXTRA_ARGS`). They read marker files from `/vol/external01/wiiu/apps/RMG/`
+(the Cemu SD card), so a default build has no marker reads and no probe code. The probe sources are
+`wiiu_probe.cpp` and `wiiu_probe.h` (the hooks), and `wiiu_probe_off.h` (the no-op macros for every other build).
+Probe results are diagnostic only; do not measure performance or ship with probes on.
+
 * **Performance on real hardware is unverified.** The mupen64plus core has no PowerPC dynarec, so the Espresso CPU
   (1.24 GHz, three cores) runs the cached interpreter. Cemu uses a JIT on a much faster host, so Cemu frame rates
   say nothing about console frame rates. Expect most games to run below full speed on hardware.
