@@ -2,7 +2,9 @@
 
 #include <coreinit/debug.h>
 #include <coreinit/time.h>
+#include <gl/gl.h>
 #include <gx2gl/present.h>
+#include <whb/gfx.h>
 #include <whb/proc.h>
 
 #include "Cheats.hpp"
@@ -80,6 +82,38 @@ void logLaunchDiagnostics(const std::string &path) {
 
 }  // namespace
 
+namespace {
+
+// Diagnostic: samples a grid of pixels of the default framebuffer right before it is presented and logs how many
+// are not black. Tells "the plugin drew nothing" apart from "it drew, but the picture does not reach the screen".
+void logFramebufferSample(unsigned frame) {
+    const GX2ColorBuffer *tv = WHBGfxGetTVColourBuffer();
+    if (tv == nullptr)
+        return;
+    const int width = static_cast<int>(tv->surface.width);
+    const int height = static_cast<int>(tv->surface.height);
+    constexpr int kColumns = 6;
+    constexpr int kRows = 4;
+    int nonBlack = 0;
+    unsigned brightest = 0;
+    for (int row = 1; row <= kRows; ++row) {
+        for (int column = 1; column <= kColumns; ++column) {
+            GLubyte pixel[4] = {0, 0, 0, 0};
+            glReadPixels(column * width / (kColumns + 1), row * height / (kRows + 1), 1, 1, GL_RGBA,
+                         GL_UNSIGNED_BYTE, pixel);
+            const unsigned level = pixel[0] + pixel[1] + pixel[2];
+            if (level != 0)
+                ++nonBlack;
+            if (level > brightest)
+                brightest = level;
+        }
+    }
+    OSReport("[app] frame %u framebuffer %dx%d: %d/%d sampled pixels not black, brightest sum %u, glError 0x%x\n",
+             frame, width, height, nonBlack, kColumns * kRows, brightest, static_cast<unsigned>(glGetError()));
+}
+
+}  // namespace
+
 bool EmulatorHost::runGame(const std::string &path) {
     settings_.applyVideoSettings();
     frames_ = 0;
@@ -113,8 +147,10 @@ void EmulatorHost::onFrame() {
     if (frames_++ == 0)
         settings_.applyAudioSettings();
     // Progress marker: proves the emulator keeps presenting frames (one swap per emulated VI).
-    if (frames_ % 120 == 0)
+    if (frames_ % 120 == 0) {
         OSReport("[app] emulated frame %u\n", frames_);
+        logFramebufferSample(frames_);
+    }
 
     const rmg_ui::InputState input = input_.poll();
     const unsigned pressed = input.buttons & ~previousButtons_;
