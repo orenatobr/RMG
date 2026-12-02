@@ -65,6 +65,10 @@ list(TRANSFORM GLIDEN_SOURCES PREPEND ${GLIDEN_ROOT}/)
 set(GLIDEN_GEN ${CMAKE_CURRENT_BINARY_DIR}/gliden64_gen)
 file(MAKE_DIRECTORY ${GLIDEN_GEN}/inc)
 file(WRITE ${GLIDEN_GEN}/inc/Revision.h "#define REVISION \"wiiu\"\n#define GLIDEN64_REVISION \"wiiu\"\n")
+# gx2gl ships its GL headers in include/gl (lower case) while GLideN64 includes <GL/gl.h>. That resolves on a case
+# insensitive file system only, so generate a GL/gl.h shim for case sensitive hosts such as the Linux CI.
+file(MAKE_DIRECTORY ${GLIDEN_GEN}/inc/GL)
+file(WRITE ${GLIDEN_GEN}/inc/GL/gl.h "#include \"${WIIU_3RD}/gx2gl/include/gl/gl.h\"\n")
 
 add_library(gliden64_raw STATIC ${GLIDEN_SOURCES} ${WIIU_VIDEO_DIR}/osal_gliden64_stubs.c)
 target_include_directories(gliden64_raw PRIVATE ${GLIDEN_ROOT} ${GLIDEN_ROOT}/inc ${GLIDEN_ROOT}/osal
