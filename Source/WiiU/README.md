@@ -48,3 +48,5 @@ The Cemu virtual SD card (`~/Library/Application Support/Cemu/sdcard`) maps to `
   (1.24 GHz, three cores) runs the cached interpreter. Cemu uses a JIT on a much faster host, so Cemu frame rates
   say nothing about console frame rates. Expect most games to run below full speed on hardware.
 * Features that need Qt, Vulkan, netplay or dynamic loading are not part of this port.
+* ROM titles stored as Shift-JIS or EUC (some Japanese releases) are shown unconverted, so they can look garbled in the
+  browser, because there is no iconv on the Wii U. Western titles are unaffected.
