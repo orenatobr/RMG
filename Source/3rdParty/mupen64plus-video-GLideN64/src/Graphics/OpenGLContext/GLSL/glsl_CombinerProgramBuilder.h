@@ -14,6 +14,13 @@ namespace opengl {
 	class CachedUseProgram;
 }
 
+#ifdef __WIIU__
+// RMG Wii U: vertex shader source text by shader object (see glsl_CombinerProgramBuilder.cpp).
+void wiiuRegisterVertexSource(GLuint _shader, GLenum _type, const std::string & _text);
+void wiiuForgetShader(GLuint _shader);
+const std::string * wiiuVertexSource(GLuint _shader);
+#endif
+
 namespace glsl {
 	class CombinerInputs;
 }

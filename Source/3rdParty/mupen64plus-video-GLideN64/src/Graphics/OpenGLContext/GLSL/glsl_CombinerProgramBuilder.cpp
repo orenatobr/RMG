@@ -13,6 +13,51 @@
 #define GL_COMPLETION_STATUS_ARB 0x91B1
 #endif
 
+#ifdef __WIIU__
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <string>
+#include "glsl_WiiUVaryings.h"
+
+
+// RMG Wii U: vertex source text by compiled shader object, so a program can recompile its own vertex shader.
+// Each entry keeps the shader type; an entry is erased when its shader object is deleted (wiiuForgetShader).
+struct WiiUShaderSource {
+	GLenum type;
+	std::string text;
+};
+
+static std::map<GLuint, WiiUShaderSource> & wiiuVertexSources()
+{
+	static std::map<GLuint, WiiUShaderSource> sources;
+	return sources;
+}
+
+void wiiuRegisterVertexSource(GLuint _shader, GLenum _type, const std::string & _text)
+{
+	wiiuVertexSources()[_shader] = WiiUShaderSource{_type, _text};
+}
+
+void wiiuForgetShader(GLuint _shader)
+{
+	wiiuVertexSources().erase(_shader);
+}
+
+const std::string * wiiuVertexSource(GLuint _shader)
+{
+	if (!glIsShader(_shader)) { // stale id: drop the entry
+		wiiuVertexSources().erase(_shader);
+		return nullptr;
+	}
+	const auto it = wiiuVertexSources().find(_shader);
+	if (it == wiiuVertexSources().end() || it->second.type != GL_VERTEX_SHADER)
+		return nullptr;
+	return &it->second.text;
+}
+
+#endif
+
 namespace glsl {
 
 #ifndef __WIIU__
@@ -501,6 +546,68 @@ GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
 
 	_writeShaderN64DepthRender(ssShader);
 
+#ifdef __WIIU__
+	// RMG Wii U: the program gets its own vertex shader, with the same interface as its fragment (see wiiuMatchVaryings).
+	std::string strFragmentText(ssShader.str());
+	// RMG Wii U: uniform declarations sorted by size, so the GX2 block delivers vec4 values (see sortUniformDeclarations).
+	wiiu_varyings::sortUniformDeclarations(strFragmentText);
+	const GLuint sharedVertex = bIsRect ? (bUseTextures ? _getVertexShaderTexturedRect() : _getVertexShaderRect())
+	                                    : (bUseTextures ? _getVertexShaderTexturedTriangle() : _getVertexShaderTriangle());
+	const std::string * vertexText = wiiuVertexSource(sharedVertex);
+	std::string strVertexText;
+	if (vertexText != nullptr) {
+		strVertexText = *vertexText;
+		wiiu_varyings::sortUniformDeclarations(strVertexText);
+		const int unmatched = wiiu_varyings::matchVaryings(strVertexText, strFragmentText);
+		static int s_reported = 0;
+		if (unmatched > 0 && s_reported++ < 5)
+			LOG(LOG_ERROR, "Wii U program interface: %d fragment input(s) have no vertex output, the program will not link", unmatched);
+	} else {
+		// No recorded source for this vertex shader: use the shared one unchanged (logged once).
+		static bool s_logged = false;
+		if (!s_logged) {
+			s_logged = true;
+			LOG(LOG_WARNING, "Wii U vertex source not recorded, the shared vertex shader is used without matching");
+		}
+		strVertexText.clear();
+		vertexText = nullptr;
+	}
+
+	GLuint vertexShader = sharedVertex;
+	if (vertexText != nullptr) {
+		vertexShader = glCreateShader(GL_VERTEX_SHADER);
+		const GLchar * strVertexData = strVertexText.data();
+		glShaderSource(vertexShader, 1, &strVertexData, nullptr);
+		glCompileShader(vertexShader);
+		if (!Utils::checkShaderCompileStatus(vertexShader)) {
+			Utils::logErrorShader(GL_VERTEX_SHADER, strVertexText);
+			LOG(LOG_WARNING, "Wii U: the per-program vertex shader failed to compile, the shared vertex shader is used");
+			glDeleteShader(vertexShader);
+			vertexShader = sharedVertex;
+			vertexText = nullptr;
+		}
+	}
+
+	GLuint fragmentShader = glCreateShader(GL_FRAGMENT_SHADER);
+	const GLchar * strShaderData = strFragmentText.data();
+	glShaderSource(fragmentShader, 1, &strShaderData, nullptr);
+	glCompileShader(fragmentShader);
+	if (!Utils::checkShaderCompileStatus(fragmentShader))
+		Utils::logErrorShader(GL_FRAGMENT_SHADER, strFragmentText);
+
+	GLuint program = glCreateProgram();
+	Utils::locateAttributes(program, bIsRect, bUseTextures);
+	glAttachShader(program, vertexShader);
+	glAttachShader(program, fragmentShader);
+	if (CombinerInfo::get().isShaderCacheSupported()) {
+		if (IS_GL_FUNCTION_VALID(ProgramParameteri))
+			glProgramParameteri(program, GL_PROGRAM_BINARY_RETRIEVABLE_HINT, GL_TRUE);
+	}
+	glLinkProgram(program);
+	if (vertexText != nullptr)
+		glDeleteShader(vertexShader); // the shared vertex shader is cached, never deleted here
+	glDeleteShader(fragmentShader);
+#else
 	const std::string strFragmentShader(ssShader.str());
 
 	/* Create shader program */
@@ -525,6 +632,8 @@ GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
 	}
 	glLinkProgram(program);
 	glDeleteShader(fragmentShader);
+
+#endif
 
 	_inputs = combinerInputs;
 	return program;
