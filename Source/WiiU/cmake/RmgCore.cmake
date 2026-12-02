@@ -80,14 +80,14 @@ target_include_directories(rmg_core
 target_link_libraries(rmg_core PRIVATE z)
 
 # Static symbol table of the core. The names come from the core's own export version script, so the list
-# always matches what the core exports. PluginGetVersion is not a core symbol (the core only has the
-# prefixed dummy variants), so it is skipped.
+# always matches what the core exports. PluginGetVersion is a real core export (api/common.c) and plugins
+# such as GLideN64 call it through the core handle (CoreGetVersion), so it must stay in the table.
 set(WIIU_CORE_SYMBOLS_SRC ${RMG_CORE_GEN}/wiiu_core_symbols.c)
 file(READ ${M64P_SRC}/api/api_export.ver WIIU_EXPORT_VER)
 string(REGEX MATCHALL "[A-Za-z_][A-Za-z_0-9]*;" WIIU_EXPORT_NAMES "${WIIU_EXPORT_VER}")
 set(WIIU_CORE_TABLE "")
 foreach(name IN LISTS WIIU_EXPORT_NAMES)
-    if(name STREQUAL "" OR name STREQUAL "PluginGetVersion")
+    if(name STREQUAL "")
         continue()
     endif()
     string(APPEND WIIU_CORE_TABLE "    {\"${name}\", (wiiu_function)${name}},\n")
