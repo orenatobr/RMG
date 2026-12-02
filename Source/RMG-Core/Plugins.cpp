@@ -27,6 +27,12 @@
 #include <stdexcept>
 #include <cstring>
 #include <array>
+#include <string>
+#include <vector>
+
+#ifdef RMG_WIIU
+#include "WiiU/rmgcore/wiiu_registry.h"
+#endif // RMG_WIIU
 
 //
 // Local Variables
@@ -229,7 +235,7 @@ static bool apply_plugin_settings(const std::array<std::string, 4>& pluginSettin
             }
 
             // ensure library file exists
-            if (!std::filesystem::is_regular_file(settingValue))
+            if (!CoreLibraryExists(settingValue))
             {
                 // force a re-load next time,
                 // because we've unhooked
@@ -383,6 +389,42 @@ static bool open_plugin_config(CorePluginType type, void* parent, bool romConfig
     return ret == M64ERR_SUCCESS;
 }
 
+// returns the plugin library files that CoreGetAllPlugins() should probe
+static std::vector<std::filesystem::path> list_plugin_files(void)
+{
+    std::vector<std::filesystem::path> files;
+
+#ifdef RMG_WIIU
+    // there is no plugin directory on Wii U, the static registry is the plugin list
+    const char* names[WIIU_REGISTRY_MAX_LIBRARIES];
+    const size_t count = wiiu_library_names(names, WIIU_REGISTRY_MAX_LIBRARIES);
+    for (size_t i = 0; i < count; ++i)
+    {
+        const std::string name = names[i];
+        if (name == "mupen64plus.so")
+        {
+            // the core is registered too, but it is not a plugin
+            continue;
+        }
+        if (name.ends_with(CORE_LIBRARY_EXT_STR))
+        {
+            files.push_back(CoreGetPluginDirectory() / name);
+        }
+    }
+#else
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(CoreGetPluginDirectory()))
+    {
+        if (!entry.is_directory() &&
+            entry.path().string().ends_with(CORE_LIBRARY_EXT_STR))
+        {
+            files.push_back(entry.path());
+        }
+    }
+#endif // RMG_WIIU
+
+    return files;
+}
+
 //
 // Exported Functions
 //
@@ -395,12 +437,10 @@ CORE_EXPORT std::vector<CorePlugin> CoreGetAllPlugins(void)
     CoreLibraryHandle       handle;
     m64p::PluginApi         plugin;
 
-    for (const auto& entry : std::filesystem::recursive_directory_iterator(CoreGetPluginDirectory()))
+    for (const std::filesystem::path& entryPath : list_plugin_files())
     {
-        std::string path = entry.path().string();
-        std::string file = entry.path().filename().string();
-        if (!entry.is_directory() &&
-            path.ends_with(CORE_LIBRARY_EXT_STR))
+        std::string path = entryPath.string();
+        std::string file = entryPath.filename().string();
         {
             handle = CoreOpenLibrary(path.c_str());
             if (handle == nullptr || !plugin.Hook(handle))
@@ -408,7 +448,7 @@ CORE_EXPORT std::vector<CorePlugin> CoreGetAllPlugins(void)
                 continue;
             }
 
-            plugin_name = get_plugin_name(plugin, entry.path().filename().string());
+            plugin_name = get_plugin_name(plugin, file);
             plugin_type = get_plugin_type(plugin);
 
             plugin.Unhook();

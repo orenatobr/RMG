@@ -40,4 +40,7 @@ void CoreCloseLibrary(CoreLibraryHandle);
 // returns error message
 std::string CoreGetLibraryError(void);
 
+// returns true when the library can be opened, on Wii U this checks the static registry
+bool CoreLibraryExists(std::filesystem::path path);
+
 #endif // CORE_LIBRARY_HPP

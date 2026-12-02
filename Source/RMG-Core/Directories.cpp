@@ -39,6 +39,22 @@ static std::filesystem::path l_SharedDataPathOverride;
 // Local Functions
 //
 
+#ifdef RMG_WIIU
+// Wii U has no $HOME or XDG variables: everything lives below one SD card directory
+// (/vol/external01 is the SD card on Wii U and on Cemu), see Source/WiiU/rmgcore/README.md
+#define RMG_WIIU_ROOT "/vol/external01/wiiu/apps/RMG"
+
+static std::filesystem::path get_wiiu_directory(const char* name)
+{
+    std::filesystem::path directory = RMG_WIIU_ROOT;
+    if (name[0] != '\0')
+    {
+        directory /= name;
+    }
+    return directory.make_preferred();
+}
+#endif // RMG_WIIU
+
 #ifdef PORTABLE_INSTALL
 static std::filesystem::path get_exe_directory(void)
 {
@@ -197,6 +213,9 @@ CORE_EXPORT bool CoreGetPortableDirectoryMode(void)
 
 CORE_EXPORT std::filesystem::path CoreGetLibraryDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -219,10 +238,14 @@ CORE_EXPORT std::filesystem::path CoreGetLibraryDirectory(void)
     }
 #endif // PORTABLE_INSTALL
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetCoreDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("Core");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -246,10 +269,14 @@ CORE_EXPORT std::filesystem::path CoreGetCoreDirectory(void)
     }
 #endif // PORTABLE_INSTALL
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetPluginDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("Plugin");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -273,10 +300,14 @@ CORE_EXPORT std::filesystem::path CoreGetPluginDirectory(void)
     }
 #endif // PORTABLE_INSTALL
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetUserConfigDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("Config");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -294,6 +325,7 @@ CORE_EXPORT std::filesystem::path CoreGetUserConfigDirectory(void)
 #endif // _WIN32
     }
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetDefaultSaveDirectory(void)
@@ -364,6 +396,9 @@ CORE_EXPORT std::filesystem::path CoreGetDefaultScreenshotDirectory(void)
 
 CORE_EXPORT std::filesystem::path CoreGetUserDataDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("Data");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -380,10 +415,14 @@ CORE_EXPORT std::filesystem::path CoreGetUserDataDirectory(void)
 #endif // _WIN32
     }
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetUserCacheDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("Cache");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -401,10 +440,14 @@ CORE_EXPORT std::filesystem::path CoreGetUserCacheDirectory(void)
 #endif // _WIN32
     }
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetSharedDataDirectory(void)
 {
+#ifdef RMG_WIIU
+    return get_wiiu_directory("Share");
+#else
     std::filesystem::path directory;
 #ifdef PORTABLE_INSTALL
     if (CoreGetPortableDirectoryMode())
@@ -428,6 +471,7 @@ CORE_EXPORT std::filesystem::path CoreGetSharedDataDirectory(void)
     }
 #endif // PORTABLE_INSTALL
     return directory.make_preferred();
+#endif // RMG_WIIU
 }
 
 CORE_EXPORT std::filesystem::path CoreGetSaveDirectory(void)

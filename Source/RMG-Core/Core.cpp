@@ -38,6 +38,10 @@ static char l_CoreContextString[20];
 
 static std::filesystem::path find_core_lib(void)
 {
+#ifdef RMG_WIIU
+    // the core is statically linked and registered under this file name
+    return CoreGetCoreDirectory() / "mupen64plus.so";
+#else
     for (const auto& entry : std::filesystem::recursive_directory_iterator(CoreGetCoreDirectory()))
     {
         std::filesystem::path path = entry.path();
@@ -49,6 +53,7 @@ static std::filesystem::path find_core_lib(void)
     }
 
     return std::filesystem::path();
+#endif // RMG_WIIU
 }
 
 static bool config_override_user_dirs(void)

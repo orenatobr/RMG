@@ -13,8 +13,10 @@
 #include "Error.hpp"
 
 #include <string.h>
-#include <iconv.h>
 #include <string>
+#ifndef RMG_WIIU
+#include <iconv.h>
+#endif // RMG_WIIU
 
 //
 // Exported Functions
@@ -22,6 +24,12 @@
 
 CORE_EXPORT std::string CoreConvertStringEncoding(std::string str, CoreStringEncoding encoding)
 {
+#ifdef RMG_WIIU
+    // Known limitation: the Wii U (newlib) has no iconv, so Shift_JIS and EUC-JP strings are returned
+    // unchanged. Japanese ROM titles keep their raw bytes and will look garbled in the UI.
+    (void)encoding;
+    return str;
+#else
     std::string error;
     std::string encodingString;
 
@@ -74,4 +82,5 @@ CORE_EXPORT std::string CoreConvertStringEncoding(std::string str, CoreStringEnc
     iconv_close(cd);
 
     return std::string(outputBuf);
+#endif // RMG_WIIU
 }
