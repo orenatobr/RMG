@@ -1,0 +1,8 @@
+cmake_minimum_required(VERSION 3.13)
+project(rmg_wiiu_gl_smoke C CXX)
+include("$ENV{DEVKITPRO}/cmake/WiiU.cmake")
+set(GX2GL_CAFEGLSL_ROOT "" CACHE PATH "CafeGLSL root, see Script/WiiU/fetch-cafeglsl.sh")
+add_subdirectory(${CMAKE_CURRENT_LIST_DIR}/../../3rdParty/gx2gl gx2gl)
+add_executable(rmg_gl_smoke main.cpp)
+target_link_libraries(rmg_gl_smoke PRIVATE gx2gl33 wut)
+wut_create_rpx(rmg_gl_smoke)
