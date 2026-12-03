@@ -16,6 +16,9 @@ on:
 jobs:
   build-wiiu:
     runs-on: ubuntu-24.04
+    # Attaching the artefacts to a release on v* tags needs write access to the repository contents.
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
