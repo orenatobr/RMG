@@ -549,15 +549,12 @@ GLuint CombinerProgramBuilder::_createProgram(Combiner & _color,
 #ifdef __WIIU__
 	// RMG Wii U: the program gets its own vertex shader, with the same interface as its fragment (see wiiuMatchVaryings).
 	std::string strFragmentText(ssShader.str());
-	// RMG Wii U: uniform declarations sorted by size, so the GX2 block delivers vec4 values (see sortUniformDeclarations).
-	wiiu_varyings::sortUniformDeclarations(strFragmentText);
 	const GLuint sharedVertex = bIsRect ? (bUseTextures ? _getVertexShaderTexturedRect() : _getVertexShaderRect())
 	                                    : (bUseTextures ? _getVertexShaderTexturedTriangle() : _getVertexShaderTriangle());
 	const std::string * vertexText = wiiuVertexSource(sharedVertex);
 	std::string strVertexText;
 	if (vertexText != nullptr) {
 		strVertexText = *vertexText;
-		wiiu_varyings::sortUniformDeclarations(strVertexText);
 		const int unmatched = wiiu_varyings::matchVaryings(strVertexText, strFragmentText);
 		static int s_reported = 0;
 		if (unmatched > 0 && s_reported++ < 5)

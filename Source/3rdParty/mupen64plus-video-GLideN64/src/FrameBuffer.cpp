@@ -1157,8 +1157,10 @@ void FrameBufferList::_renderScreenSizeBuffer()
 	blitParams.srcY0 = srcCoord[3];
 	blitParams.srcX1 = srcCoord[2];
 	blitParams.srcY1 = srcCoord[1];
-	blitParams.srcWidth = wndWidth;
-	blitParams.srcHeight = wndHeight;
+	/* RMG Wii U: srcWidth/srcHeight normalize the source rect, so they are the texture size. The screen size buffer
+	 * is allocated with the maximum VI height, taller than the window. */
+	blitParams.srcWidth = pBufferTexture->width;
+	blitParams.srcHeight = pBufferTexture->height;
 	blitParams.dstX0 = dstCoord[0];
 	blitParams.dstY0 = dstCoord[1];
 	blitParams.dstX1 = dstCoord[2];
