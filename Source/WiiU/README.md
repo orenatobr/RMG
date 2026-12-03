@@ -7,7 +7,24 @@ GLideN64 video plugin, with an RMG-Core based application and a front-end whose 
 
 ## Status
 
-See the table at the bottom of this file, it is updated with every change that is verified.
+Development preview: **games do not show a picture yet.** See [Verification results](#verification-results).
+
+## Verification results
+
+Default build (no probes) of `main`, Cemu 2.6 on macOS, window captures:
+
+| Run | Result |
+| --- | --- |
+| Front-end, no ROM, 30 s | Main menu renders correctly |
+| Banjo-Kazooie, 75 s and 300 s | Black game area |
+| Majora's Mask, 75 s | Flat white rectangle |
+| Majora's Mask, 300 s | Flat navy rectangle |
+| Pokemon Stadium 2, 75 s | Black game area |
+| Jet Force Gemini | Not run on the default build (the probe build presented no frame in 300 s) |
+
+The ROMs load, the core processes display lists and no shader link failure is reported, but no recognisable game
+picture has been observed. The fill colours have not been compared with the RDP fill colour of those frames. Audio and
+input inside a game, and any run on a real console, are unverified.
 
 ## How the pieces fit
 
@@ -47,11 +64,12 @@ The Cemu virtual SD card (`~/Library/Application Support/Cemu/sdcard`) maps to `
 * The interpreter only: the core runs without a dynarec on Wii U, and the threaded video wrapper is forced off
   (`DisplayWindowMupen64plus`), so GLideN64 draws on the emulation thread.
 * **Uniform declaration order (workaround).** The GX2 uniform block used by GLideN64's combiner programs delivers vec4
-  uniforms that follow a vec2 wrongly when they are declared in the source order (see the uniform findings below).
+  uniforms that follow a vec2 wrongly when they are declared in the source order.
   `sortUniformDeclarations` (glsl_WiiUVaryings.h) moves the top-level `uniform` declarations of the vertex and fragment
   texts of every combiner program to a block sorted by size, before the interface match. It skips comments, strings and
-  `#if` blocks, and leaves a declaration that does not end on its line untouched. The root cause is in gx2gl (the
-  virtual uniform block offsets and the way vec4 after vec2 is laid out), and is not fixed there yet.
+  `#if` blocks, and leaves a declaration that does not end on its line untouched. The root cause is not established: it
+  appears in gx2gl's uniform block handling, but reading the block offsets as 32 bit words there did not change the
+  result.
 * **gx2gl ignores some state.** gx2gl does not map `noperspective`, `flat`, `smooth` or `centroid` to the interpolation
   registers (its compat layer strips them), and it honours cull only through the GX2 cull-only control, so GLideN64 relies
   on the default (perspective) interpolation and the cull state it sets for rect draws.
