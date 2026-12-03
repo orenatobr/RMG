@@ -2,7 +2,7 @@
 # Runs a .rpx in Cemu (macOS), waits, captures ONLY the Cemu window, prints OSReport lines, then quits Cemu.
 # Serialized with a lock so several agents or shells never kill each other's Cemu instance.
 # usage: cemu-run.sh <file.rpx> <seconds> <out.png|/dev/null> [log-filter-regex]
-# env:   LOG_LINES (default 40), CEMU_BIN
+# env:   LOG_LINES (default 40), CEMU_BIN, SHOT_EVERY (also capture every N seconds to <out>-<second>.png)
 set -euo pipefail
 RPX="${1:?rpx}"; SECS="${2:-15}"; PNG="${3:-/tmp/cemu.png}"; FILTER="${4:-OSConsole}"
 CEMU="${CEMU_BIN:-/Applications/Cemu.app/Contents/MacOS/Cemu}"
@@ -65,6 +65,9 @@ for ((i = 0; i < SECS; i++)); do
         echo "NOTE: Cemu exited after ${i}s, before the run ended (crash or killed by another session), result is partial" >&2
         grep -iE "crash|exception|signal|unhandled|trace|abort|Unsupported vertex" "$DEATH_LOG" 2>/dev/null | tail -8 >&2 || true
         break
+    fi
+    if [[ -n "${SHOT_EVERY:-}" && "$PNG" != "/dev/null" ]] && (((i + 1) % SHOT_EVERY == 0)); then
+        STEP_WID="$("$HELPER" "$PID" 2>/dev/null)" && screencapture -x -l "$STEP_WID" "${PNG%.png}-$((i + 1)).png" || true
     fi
 done
 if [[ "$PNG" != "/dev/null" ]]; then
