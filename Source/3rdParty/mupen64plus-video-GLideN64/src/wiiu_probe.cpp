@@ -13,12 +13,27 @@
 /* Probes are diagnostics. They DRAIN the GL error flags (glGetError consumes one flag per call), so with
  * RMG_WIIU_PROBES=ON an error can be reported by a probe and then not seen by the code that caused it. */
 namespace wiiu_probe {
+	static int markerValue(const char *name);
+
+	/* present_gridonly = 1: only the present grid is sampled (every 60 presents); every per-draw hook returns at once. */
+	static bool gridOnly()
+	{
+		static std::atomic<int> s_go{-1};
+		int v = s_go.load();
+		if (v < 0) {
+			v = markerValue("present_gridonly") == 1 ? 1 : 0;
+			s_go.store(v);
+		}
+		return v == 1;
+	}
+
 	static std::atomic<unsigned int> s_dlist{0};
 	static std::atomic<bool> s_frameChecked{false};
 	static std::atomic<unsigned int> s_draws{0};
 	static std::atomic<unsigned int> s_dlistsWindow{0};
 	static std::atomic<unsigned int> s_shaders{0};
 	static std::atomic<unsigned int> s_linkFailures{0};
+	static std::atomic<unsigned int> s_linkedOk{0};
 	static std::atomic<unsigned int> s_errorsLogged{0};
 	static std::atomic<unsigned int> s_copiesDone{0};     /* present copies finished so far */
 	static std::atomic<unsigned int> s_drawsInPresent{0}; /* direct draws since the last present copy */
@@ -33,7 +48,7 @@ namespace wiiu_probe {
 	/* Silently consumes every queued error, so the next probe starts from a clean flag. */
 	static void drainErrors()
 	{
-		while (ptrGetError() != GL_NO_ERROR) {
+		for (int bound_ = 0; bound_ < 64 && ptrGetError() != GL_NO_ERROR; ++bound_) {
 		}
 	}
 
@@ -299,7 +314,7 @@ namespace wiiu_probe {
 	{
 		drainErrors();
 		s_draws.fetch_add(1);
-		{
+		if (!gridOnly()) {
 			/* Draws between present copy #0 and copy #1: grid of the draw target and the program for draws 1,2,3,5,10. */
 			GLint drawFb = 0, program = 0;
 			glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFb);
@@ -525,6 +540,8 @@ namespace wiiu_probe {
 		GLint linked = 0;
 		ptrLinkProgram(program);
 		ptrGetProgramiv(program, GL_LINK_STATUS, &linked);
+		if (linked)
+			s_linkedOk.fetch_add(1);
 		if (!linked) {
 			char log[512] = {};
 			GLsizei len = 0;
@@ -594,16 +611,21 @@ namespace wiiu_probe {
 	{
 		static std::atomic<unsigned int> s_presents{0};
 		const unsigned int n = s_presents.fetch_add(1);
-		if (!(n == 0 || n == 1 || n == 2 || n == 30 || n == 60 || n == 90 || n == 150 || n == 300))
-			return; /* sampled for the presents listed above only */
+		const bool go = gridOnly();
+		// grid-only: every 60th present. Otherwise every 30th present (and the first three).
+		if (go ? (n % 60 != 0) : !(n <= 2 || n == 30 || n == 60 || n == 150))
+			return;
+		static int s_rowDumps = 0;
+		const bool dump = !go && n <= 2;
 		const int x0 = srcX0 < srcX1 ? srcX0 : srcX1, x1 = srcX0 < srcX1 ? srcX1 : srcX0;
 		const int y0 = srcY0 < srcY1 ? srcY0 : srcY1, y1 = srcY0 < srcY1 ? srcY1 : srcY0;
 		const int w = x1 - x0, hgt = y1 - y0;
 		if (w <= 0 || hgt <= 0)
 			return;
 		std::vector<unsigned char> row(static_cast<size_t>(w) * 4);
-		unsigned int nonZero = 0, maxChannel = 0;
-		const bool dump = n == 0 || n == 1 || n == 2 || n == 30 || n == 60 || n == 90 || n == 150 || n == 300;
+		unsigned int nonZero = 0;
+		unsigned int minC[3] = {255, 255, 255}, maxC[3] = {0, 0, 0};
+		std::vector<unsigned int> colours;
 		glBindFramebuffer(GL_READ_FRAMEBUFFER, readFb);
 		for (int j = 0; j < 16; ++j) {
 			const int y = y0 + (hgt - 1) * j / 15;
@@ -613,17 +635,61 @@ namespace wiiu_probe {
 				const int x = (w - 1) * i / 15;
 				const unsigned char *px = &row[static_cast<size_t>(x) * 4];
 				unsigned int m = 0;
-				for (int c = 0; c < 3; ++c) /* RGB only: alpha is 255 in an opaque clear and would count every sample */
+				for (int c = 0; c < 3; ++c) { /* RGB only: alpha is 255 in an opaque clear */
 					if (px[c] > m) m = px[c];
+					if (px[c] < minC[c]) minC[c] = px[c];
+					if (px[c] > maxC[c]) maxC[c] = px[c];
+				}
 				if (m > 0) ++nonZero;
-				if (m > maxChannel) maxChannel = m;
+				const unsigned int key = (static_cast<unsigned int>(px[0]) << 16) | (static_cast<unsigned int>(px[1]) << 8) | px[2];
+				bool seen = false;
+				for (unsigned int k : colours) seen = seen || k == key;
+				if (!seen && colours.size() < 4096) colours.push_back(key);
 				if (dump)
 					snprintf(line + i * 7, 8, "%02x%02x%02x ", px[0], px[1], px[2]);
 			}
 			if (dump)
 				OSReport("[probe] present #%u row%02d %s\n", n, j, line);
 		}
-		OSReport("[probe] present #%u FBO%u grid nonzero=%u/256 max_channel=%u\n", n, readFb, nonZero, maxChannel);
+		drainErrors(); /* probe-only drain 1: after the 16x16 grid read */
+		OSReport("[probe] present #%u FBO%u grid nonzero=%u/256 distinct=%u min=%02x,%02x,%02x max=%02x,%02x,%02x\n", n, readFb,
+		         nonZero, static_cast<unsigned int>(colours.size()), minC[0], minC[1], minC[2], maxC[0], maxC[1], maxC[2]);
+		if (go) {
+			OSReport("[grid] present=%u t=%ums distinct=%u nonzero=%u programs_linked=%u draws=%u\n", n,
+			         static_cast<unsigned int>(OSTicksToMilliseconds(OSGetTime())), static_cast<unsigned int>(colours.size()), nonZero,
+			         s_linkedOk.load(), s_draws.load());
+			if (colours.size() > 1 && s_rowDumps < 20) {
+				++s_rowDumps;
+				const int rows[3] = {0, 8, 15};
+				for (int r : rows) {
+					const int y = y0 + (hgt - 1) * r / 15;
+					glReadPixels(x0, y, w, 1, GL_RGBA, GL_UNSIGNED_BYTE, row.data());
+					char line[16 * 9 + 1] = {0};
+					for (int i = 0; i < 16; ++i) {
+						const unsigned char *px = &row[static_cast<size_t>((w - 1) * i / 15) * 4];
+						snprintf(line + i * 9, 10, "%02x%02x%02x%02x ", px[0], px[1], px[2], px[3]);
+					}
+					OSReport("[grid] present=%u row%02d %s\n", n, r, line);
+				}
+			}
+			drainErrors(); /* probe-only drain 2: after the 3-row dump */
+			static bool s_bigDumped = false;
+			if (colours.size() > 1 && !s_bigDumped) {
+				s_bigDumped = true;
+				for (int j = 0; j < 32; ++j) {
+					const int y = y0 + (hgt - 1) * j / 31;
+					std::vector<unsigned char> r32(static_cast<size_t>(w) * 4);
+					glReadPixels(x0, y, w, 1, GL_RGBA, GL_UNSIGNED_BYTE, r32.data());
+					char l32[32 * 9 + 1] = {0};
+					for (int i = 0; i < 32; ++i) {
+						const unsigned char *px = &r32[static_cast<size_t>((w - 1) * i / 31) * 4];
+						snprintf(l32 + i * 9, 10, "%02x%02x%02x%02x ", px[0], px[1], px[2], px[3]);
+					}
+					OSReport("[grid32] present=%u row%02d %s\n", n, j, l32);
+				}
+				drainErrors(); /* probe-only drain 3: after the 32x32 dump */
+			}
+		}
 	}
 
 	void onBlitBefore(unsigned int readFb, unsigned int drawFb, int srcX0, int srcY0, int srcX1, int srcY1,
@@ -906,7 +972,7 @@ namespace wiiu_probe {
 	 * origin of fbo, and reads the centre texel before and after the draw. Logs the GL errors and the FBO status. */
 	static void sampleTextureProbe(GLuint prog, GLuint tex, const char *tag, GLuint fbo, int fboW, int fboH)
 	{
-		while (glGetError() != GL_NO_ERROR) {
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {
 		}
 		GLint readWas = 0, drawWas = 0, progWas = 0, vaoWas = 0, texWas = 0, viewWas[4] = {0, 0, 0, 0};
 		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readWas);
@@ -1085,7 +1151,7 @@ namespace wiiu_probe {
 			glGenVertexArrays(1, &s_vao);
 			glGenBuffers(1, &s_vbo);
 		}
-		while (glGetError() != GL_NO_ERROR) {
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {
 		}
 		GLint readWas = 0, drawWas = 0, progWas = 0, vaoWas = 0, viewWas[4] = {0, 0, 0, 0};
 		glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readWas);
@@ -1340,7 +1406,7 @@ namespace wiiu_probe {
 	/* Swap bisect. Draws the constant green shader into fbo after the sentinel clear; reads the centre before and after. */
 	static void swapDraw(const char *tag, GLuint fbo, int w, int h)
 	{
-		while (glGetError() != GL_NO_ERROR) {
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {
 		}
 		const char *vsB = "in vec2 aPos;\nvoid main() { gl_Position = vec4(aPos, 0.0, 1.0); }\n";
 		const char *fsB = "uniform vec4 uColor;\nout vec4 fragColor;\nvoid main() { fragColor = uColor; }\n";
@@ -1431,7 +1497,7 @@ namespace wiiu_probe {
 	/* D1/D2: the attribute width and the scissor, one at a time, with the constant green shader on FBO2. */
 	static void attrCase(const char *tag, GLuint fbo, int w, int h, int comps, bool scissor, bool doReset = true)
 	{
-		while (glGetError() != GL_NO_ERROR) {
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {
 		}
 		const char *vsV = comps == 4 ? "in vec4 aPos;\nvoid main() { gl_Position = aPos; }\n" : "in vec2 aPos;\nvoid main() { gl_Position = vec4(aPos, 0.0, 1.0); }\n";
 		const char *fsV = "uniform vec4 uColor;\nout vec4 fragColor;\nvoid main() { fragColor = uColor; }\n";
@@ -1749,6 +1815,8 @@ namespace wiiu_probe {
 
 	void logRectUniform(bool force, int loc, const float *cached, const float *value)
 	{
+		if (gridOnly())
+			return;
 		static int s_n = 0;
 		if (s_n >= 40)
 			return;
@@ -1760,11 +1828,15 @@ namespace wiiu_probe {
 
 	void logVsFallback(unsigned long fp0)
 	{
+		if (gridOnly())
+			return;
 		OSReport("[warn] per-program vertex shader failed to compile, using the shared vertex shader fp0=%05lx\n", fp0);
 	}
 
 	void registerProgram(unsigned int glProgram, unsigned long fp0, int linked)
 	{
+		if (gridOnly())
+			return;
 		OSReport("[link] glId=%u fp0=%05lx linked=%d\n", glProgram, fp0, linked);
 		if (!linked)
 			OSReport("[link] LINK FAILED fp0=%05lx glId=%u\n", fp0, glProgram);
@@ -1812,9 +1884,14 @@ namespace wiiu_probe {
 		++s_printed;
 		GLint box[4] = {0, 0, 0, 0};
 		glGetIntegerv(GL_SCISSOR_BOX, box);
-		OSReport("[drawlog] n=%d prog=%d fp0=%lu drawFb=%d mode=0x%x count=%d scissor=%d box=%d,%d,%d,%d\n", s_printed, prog,
-		         fpOfProgram(static_cast<unsigned int>(prog)), drawFb, static_cast<unsigned int>(mode), count,
-		         static_cast<int>(glIsEnabled(GL_SCISSOR_TEST)), box[0], box[1], box[2], box[3]);
+		GLint bsrc = 0, bdst = 0, dfunc = 0;
+		glGetIntegerv(GL_BLEND_SRC_RGB, &bsrc);
+		glGetIntegerv(GL_BLEND_DST_RGB, &bdst);
+		glGetIntegerv(GL_DEPTH_FUNC, &dfunc);
+		OSReport("[drawlog] n=%d glprog=%d drawFb=%d mode=0x%x count=%d scissor=%d box=%d,%d,%d,%d blend=%d src=0x%x dst=0x%x depth=%d depthfunc=0x%x\n",
+		         s_printed, prog, drawFb, static_cast<unsigned int>(mode), count, static_cast<int>(glIsEnabled(GL_SCISSOR_TEST)),
+		         box[0], box[1], box[2], box[3], static_cast<int>(glIsEnabled(GL_BLEND)), static_cast<unsigned int>(bsrc),
+		         static_cast<unsigned int>(bdst), static_cast<int>(glIsEnabled(GL_DEPTH_TEST)), static_cast<unsigned int>(dfunc));
 	}
 
 	void onPreDrawBlend(unsigned int mode, int count)
@@ -1915,7 +1992,7 @@ void unitraceSetCall(const char *kind, int loc, int count, const float *v, bool 
 	/* P1: dumps the linked shader text, the first vertices of each enabled attribute, and every active uniform. */
 	static void p1Dump(GLuint prog, GLenum mode, int first, int count)
 	{
-		while (glGetError() != GL_NO_ERROR) {}
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {}
 		OSReport("[P1] program=%u mode=0x%x first=%d count=%d\n", prog, static_cast<unsigned int>(mode), first, count);
 		GLuint shaders[16] = {0};
 		GLsizei nSh = 0;
@@ -1971,7 +2048,7 @@ void unitraceSetCall(const char *kind, int loc, int count, const float *v, bool 
 			}
 		}
 		glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(arrayWas));
-		while (glGetError() != GL_NO_ERROR) {}
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {}
 		GLint nUni = 0;
 		glGetProgramiv(prog, GL_ACTIVE_UNIFORMS, &nUni);
 		for (GLint u = 0; u < nUni; ++u) {
@@ -2084,7 +2161,7 @@ void unitraceSetCall(const char *kind, int loc, int count, const float *v, bool 
 
 	static void freshCase(const char *tag, int w, int h, bool depth, bool storage, bool sampleToDefault)
 	{
-		while (glGetError() != GL_NO_ERROR) {
+		for (int bound_ = 0; bound_ < 64 && glGetError() != GL_NO_ERROR; ++bound_) {
 		}
 		resetDrawState();
 		GLint readWas = 0, drawWas = 0, progWas = 0, vaoWas = 0, texWas = 0, viewWas[4] = {0, 0, 0, 0};
@@ -2837,7 +2914,7 @@ highp float writeDepth()
 	void drainBeforeBlit()
 	{
 		static std::atomic<unsigned int> s_drained{0};
-		while (true) {
+		for (int bound = 0; bound < 64; ++bound) {
 			const GLenum err = ptrGetError();
 			if (err == GL_NO_ERROR)
 				break;
@@ -2849,6 +2926,8 @@ highp float writeDepth()
 	}
 	void onPresentColours(unsigned int fill, const float *blend, const float *env, const float *prim)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_colours{0};
 		if (s_colours.fetch_add(1) >= 3)
 			return;
@@ -2860,6 +2939,8 @@ highp float writeDepth()
 	void onViewportUpdate(int x, int y, int w, int h, float sx, float sy, const float *vscale, const float *vtrans,
 	                      unsigned int texW, unsigned int texH, unsigned int fbo)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_vp{0};
 		if (s_vp.fetch_add(1) >= 5)
 			return;
@@ -2912,6 +2993,8 @@ highp float writeDepth()
 
 	void onFbCleared(unsigned int fbo, unsigned int w, unsigned int h)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_n{0};
 		if (s_n.fetch_add(1) >= 2)
 			return;
@@ -3069,6 +3152,8 @@ highp float writeDepth()
 
 	void onCopyFallback(unsigned int drawFb)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_fallbacks{0};
 		const unsigned int n = s_fallbacks.fetch_add(1);
 		if (n < 10)
@@ -3076,6 +3161,8 @@ highp float writeDepth()
 	}
 	void onDlistCmd(unsigned int pc, unsigned int w0, unsigned int w1)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_cmds{0};
 		if (s_cmds.fetch_add(1) < 3)
 			OSReport("[probe] dlist cmd pc=0x%08x w0=0x%08x (cmd 0x%02x) w1=0x%08x\n", pc, w0, w0 >> 24, w1);
@@ -3083,6 +3170,8 @@ highp float writeDepth()
 
 	void onViewport(const unsigned char *raw, const float *vscale, const float *vtrans)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_viewports{0};
 		if (s_viewports.fetch_add(1) >= 5)
 			return;
@@ -3100,6 +3189,8 @@ highp float writeDepth()
 	                       unsigned int viHStart, unsigned int ciWidth, unsigned int ciAddress,
 	                       float winScaleX, float winScaleY, unsigned int winW, unsigned int winH)
 	{
+		if (gridOnly())
+			return;
 		static std::atomic<unsigned int> s_fbInits{0};
 		if (s_fbInits.fetch_add(1) >= 10)
 			return;
