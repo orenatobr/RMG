@@ -7,27 +7,29 @@ GLideN64 video plugin, with an RMG-Core based application and a front-end whose 
 
 ## Status
 
-Games boot, show picture and read the controller under Cemu 2.6. Nothing has been run on a real console, and the core
-runs the interpreter only, so expect games to be slow on hardware. See [Verification results](#verification-results).
+Under Cemu 2.6 games boot, render, read the controller (buttons and stick), play sound data and save. Nothing has been
+run on a real console, and the core runs the interpreter only, so expect games to be slow on hardware. See
+[Verification results](#verification-results).
 
 ## Verification results
 
-Default build (no probes) from a clean checkout, Cemu 2.6 on macOS, window captures. No run in this table crashed.
+Default build from a clean checkout, Cemu 2.6 on macOS, window captures, a scripted controller. No run crashed.
 
-| Run | Result |
+| Run | What was observed |
 | --- | --- |
-| Front-end, no ROM, 30 s | Main menu renders |
-| Banjo-Kazooie, 240 s | Logos and the textured 3D introduction |
-| Majora's Mask, 240 s | Opening mask sequence; an earlier run with the same video code reached the Clock Town cutscene |
-| Pokemon Stadium 2, 210 s, scripted Start | Title screen, then the Game Pak check: the game reads the button |
-| Jet Force Gemini, 150 s | Nintendo logo and the title sequence |
-| Conker's Bad Fur Day, 180 s | Legal screen and Nintendo logo; an earlier run reached the 3D introduction |
-| Banjo-Tooie, 90 s | Renders, but the game says **NO CONTROLLER**: not playable |
+| Front-end (`.wuhb`), 30 s | Main menu |
+| Banjo-Kazooie, 780 s | Language menu, new game and the story scenes up to Spiral Mountain |
+| Banjo-Tooie, 440 s | File select and Spiral Mountain; the stick walked Banjo into his house and back out |
+| Majora's Mask, 330 s | Language menu and the name entry screen |
+| Pokemon Stadium 2, 330 s | Game Pak check, the White City map and the Stadium screen |
+| Jet Force Gemini, 270 s | Title menu, file select and the game label keyboard |
+| Conker's Bad Fur Day, 330 s | Introduction up to the street in front of the pub |
 
-A scripted Start also skipped the Banjo-Kazooie introduction to the language menu, in a run before the final build.
-Only the introductions and first menus were observed: no level has been played through. Audio buffers reach the sound
-device without drops, but nobody has listened to them. Frame rates in Cemu varied from about 2 to 60 FPS with the load
-of the host machine.
+Save files appeared with the types of the ROM database (EEPROM for the two Banjo games, flash RAM for Majora's Mask
+and Pokemon Stadium 2). Loading one back was not tested. The audio of 34 s of Banjo-Kazooie, captured as the game
+hands it to the audio plugin, shows clean music and effects in a spectrogram; it has not been listened to on a
+console. No game has been played through. Frame rates in Cemu varied from about 2 to 60 FPS with the scene and the
+load of the host machine.
 
 ## How the pieces fit
 
@@ -69,12 +71,9 @@ The Cemu virtual SD card (`~/Library/Application Support/Cemu/sdcard`) maps to `
 
 * The interpreter only: the core runs without a dynarec on Wii U, and the threaded video wrapper is forced off
   (`DisplayWindowMupen64plus`), so GLideN64 draws on the emulation thread.
-* **Banjo-Tooie reports no controller.** Changing the controller pak, the number of plugged controllers and the ROM
-  region did not change it.
 * **Texture coordinates: fast path forced.** GLideN64's accurate texture coordinate shaders sample black through gx2gl
   on this GPU, so the app sets `EnableInaccurateTextureCoordinates` before every game. The cause is not established.
-* **Framebuffer emulation is off by default**, so effects that read the frame back (pause screens, motion blur and
-  similar) are missing or wrong.
+* **Framebuffer emulation is forced on** (without it the Banjo-Tooie world renders white). It costs speed.
 * **gx2gl ignores some state.** gx2gl does not map `noperspective`, `flat`, `smooth` or `centroid` to the interpolation
   registers (its compat layer strips them), and it honours cull only through the GX2 cull-only control, so GLideN64 relies
   on the default (perspective) interpolation and the cull state it sets for rect draws.
@@ -86,6 +85,11 @@ The Cemu virtual SD card (`~/Library/Application Support/Cemu/sdcard`) maps to `
   Wii U. An earlier experiment forced it to 0 because a CafeGLSL depth export was suspected to clobber colour output
   0; that suspicion was not measured, so the default was restored. Check it on the device before relying on it.
 * Wii U frame presentation letterboxes into the TV buffer (4:3 or 16:9). The window height offset does not apply there.
+
+## Files written to the SD card
+
+The ROM database of mupen64plus and the per game settings of GLideN64 are embedded in the executable and written to
+`wiiu/apps/RMG/Share/` at startup.
 
 ## gx2gl patches
 

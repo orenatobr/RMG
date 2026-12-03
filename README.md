@@ -16,12 +16,12 @@ The Wii U front-end takes its layout inspiration from
 The port is under development. See the [Wii U port notes](Source/WiiU/README.md) for the current state,
 build instructions and known limitations.
 
-Under Cemu 2.6, Banjo-Kazooie, Majora's Mask, Pokemon Stadium 2, Jet Force Gemini and Conker's Bad Fur Day boot, show
-picture and run through their introductions, and button presses reach the game. Banjo-Tooie renders but does not see a
-controller. The [verification table](Source/WiiU/README.md#verification-results) says what was observed in each run.
+Under Cemu 2.6, Banjo-Kazooie, Banjo-Tooie, Majora's Mask, Pokemon Stadium 2, Jet Force Gemini and Conker's Bad Fur
+Day boot, render, take controller input and get past their introductions or menus. The
+[verification table](Source/WiiU/README.md#verification-results) says what was observed in each run.
 
 **Nothing has been tested on a real console.** The core runs the interpreter only (no dynarec), so expect games to be
-slow on hardware. Audio has not been checked by ear, framebuffer emulation is off and no level has been played through.
+slow on hardware. Audio has not been listened to on a console and no game has been played through.
 
 ## Releases
 

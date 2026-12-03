@@ -1090,6 +1090,65 @@ void FrameBuffer_Destroy()
 	frameBufferList().destroy();
 }
 
+#ifdef __WIIU__
+namespace {
+
+// RMG Wii U: the TV buffer and the part of it that shows the picture. The window keeps the core size (640x480), so
+// every present has to scale from window coordinates into this rect.
+struct WiiUTvTarget {
+	u32 width;
+	u32 height;
+	s32 left;
+	s32 pictureWidth;
+};
+
+WiiUTvTarget wiiuTvTarget(u32 screenWidth, u32 screenHeight)
+{
+	/* The TV width and height are one pair: both come from the TV buffer, or both from the screen size. */
+	u32 tvW = dwnd().getTvWidth();
+	u32 tvH = dwnd().getTvHeight();
+	if (tvW == 0 || tvH == 0) {
+		tvW = screenWidth;
+		tvH = screenHeight;
+	}
+	if (tvW == 0 || tvH == 0) {
+		/* Unusable TV size (no TV buffer and no screen size): present into 640x480 so the letterbox math stays valid. */
+		dwnd().reportTvFallback(tvW, tvH);
+		tvW = 640;
+		tvH = 480;
+	}
+	const s32 tvWidth = static_cast<s32>(tvW);
+	const s32 tvHeight = static_cast<s32>(tvH);
+	/* Keep the configured aspect inside the TV: 4:3 or 16:9 centred with black bars, stretch fills the TV. */
+	s32 pictureWidth = tvWidth;
+	if (config.frameBufferEmulation.aspect == Config::a43 || config.frameBufferEmulation.aspect == Config::aAdjust43)
+		pictureWidth = std::min(tvWidth, tvHeight * 4 / 3);
+	else if (config.frameBufferEmulation.aspect == Config::a169 || config.frameBufferEmulation.aspect == Config::aAdjust169)
+		pictureWidth = std::min(tvWidth, tvHeight * 16 / 9);
+	if (pictureWidth < 1)
+		pictureWidth = 1;
+	return {tvW, tvH, (tvWidth - pictureWidth) / 2, pictureWidth};
+}
+
+// Moves a blit whose destination is in window coordinates into the picture rect of the TV.
+void wiiuBlitToTv(GraphicsDrawer::BlitOrCopyRectParams & params)
+{
+	const s32 windowWidth = static_cast<s32>(params.dstWidth);
+	const s32 windowHeight = static_cast<s32>(params.dstHeight);
+	if (windowWidth <= 0 || windowHeight <= 0)
+		return;
+	const WiiUTvTarget tv = wiiuTvTarget(params.dstWidth, params.dstHeight);
+	params.dstX0 = tv.left + params.dstX0 * tv.pictureWidth / windowWidth;
+	params.dstX1 = tv.left + params.dstX1 * tv.pictureWidth / windowWidth;
+	params.dstY0 = params.dstY0 * static_cast<s32>(tv.height) / windowHeight;
+	params.dstY1 = params.dstY1 * static_cast<s32>(tv.height) / windowHeight;
+	params.dstWidth = tv.width;
+	params.dstHeight = tv.height;
+}
+
+} // namespace
+#endif
+
 void FrameBufferList::_renderScreenSizeBuffer()
 {
 	if (m_list.empty())
@@ -1116,36 +1175,14 @@ void FrameBufferList::_renderScreenSizeBuffer()
 	s32 dstCoord[4] = { hOffset, vOffset, hOffset + static_cast<s32>(wndWidth), vOffset + static_cast<s32>(wndHeight) };
 #ifdef __WIIU__
 	/* RMG Wii U: the present fills the whole TV buffer. The source stays the window content rect; only the
-	 * destination changes. */
-	/* The TV width and height are one pair: both come from the TV buffer, or both from the screen size. The window
-	 * height offset does not apply, because the TV present covers the whole TV buffer. */
-	u32 tvW = dwnd().getTvWidth();
-	u32 tvH = dwnd().getTvHeight();
-	if (tvW == 0 || tvH == 0) {
-		tvW = screenWidth;
-		tvH = screenHeight;
-	}
-	if (tvW == 0 || tvH == 0) {
-		/* Unusable TV size (no TV buffer and no screen size): present into 640x480 so the letterbox math stays valid. */
-		dwnd().reportTvFallback(tvW, tvH);
-		tvW = 640;
-		tvH = 480;
-	}
-	const s32 tvWidth = static_cast<s32>(tvW);
-	const s32 tvHeight = static_cast<s32>(tvH);
-	/* Keep the configured aspect inside the TV: 4:3 or 16:9 centred with black bars, stretch fills the TV. */
-	s32 dstWidth = tvWidth;
-	if (config.frameBufferEmulation.aspect == Config::a43 || config.frameBufferEmulation.aspect == Config::aAdjust43)
-		dstWidth = std::min(tvWidth, tvHeight * 4 / 3);
-	else if (config.frameBufferEmulation.aspect == Config::a169 || config.frameBufferEmulation.aspect == Config::aAdjust169)
-		dstWidth = std::min(tvWidth, tvHeight * 16 / 9);
-	if (dstWidth < 1)
-		dstWidth = 1;
-	const s32 dstLeft = (tvWidth - dstWidth) / 2;
-	dstCoord[0] = dstLeft;
+	 * destination changes. The window height offset does not apply, because the TV present covers the whole TV buffer. */
+	const WiiUTvTarget tv = wiiuTvTarget(screenWidth, screenHeight);
+	const u32 tvW = tv.width;
+	const u32 tvH = tv.height;
+	dstCoord[0] = tv.left;
 	dstCoord[1] = 0;
-	dstCoord[2] = dstLeft + dstWidth;
-	dstCoord[3] = tvHeight;
+	dstCoord[2] = tv.left + tv.pictureWidth;
+	dstCoord[3] = static_cast<s32>(tvH);
 #endif
 
 	gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, ObjectHandle::defaultFramebuffer);
@@ -1682,6 +1719,9 @@ void FrameBufferList::renderBuffer()
 	blitParams.dstY1 = dstCoord[3];
 	blitParams.dstWidth = m_overscan.getBufferWidth();
 	blitParams.dstHeight = m_overscan.getBufferHeight();
+#ifdef __WIIU__
+	wiiuBlitToTv(blitParams);
+#endif
 	blitParams.mask = blitMask::COLOR_BUFFER;
 	blitParams.tex[0] = pBufferTexture;
 	const bool downscale = blitParams.srcWidth >= blitParams.dstWidth || blitParams.srcHeight >= blitParams.dstHeight;
@@ -1728,6 +1768,11 @@ void FrameBufferList::renderBuffer()
 		blitParams.dstY1 = vOffset + static_cast<s32>(dstY1*dstScaleY);
 		blitParams.dstWidth = m_overscan.getBufferWidth();
 		blitParams.dstHeight = m_overscan.getBufferHeight();
+#ifdef __WIIU__
+		blitParams.dstX0 = dstCoord[0];
+		blitParams.dstX1 = dstCoord[2];
+		wiiuBlitToTv(blitParams);
+#endif
 		blitParams.tex[0] = pBufferTexture;
 		blitParams.tex[1] = pNextBuffer->m_pDepthTexture;
 		blitParams.mask = blitMask::COLOR_BUFFER;

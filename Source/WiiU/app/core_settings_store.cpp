@@ -59,9 +59,6 @@ void CoreSettingsStore::applyDefaults() {
         CoreSettingsSetValue(kSection, keys::kVideoBilinear, true);
     if (!CoreSettingsKeyExists(kSection, keys::kAudioVolume))
         CoreSettingsSetValue(kSection, keys::kAudioVolume, 80);
-    // The frame buffer emulation path is the expensive one on this GPU, keep it off until the user asks.
-    if (!CoreSettingsKeyExists("Video-GLideN64", "EnableFBEmulation"))
-        CoreSettingsSetValue("Video-GLideN64", "EnableFBEmulation", false);
     CoreSettingsSave();
 }
 
@@ -72,6 +69,9 @@ void CoreSettingsStore::applyVideoSettings() {
     const int factor = std::clamp(getInt(keys::kVideoResolution, 1), 1, 4);
     CoreSettingsSetValue("Video-GLideN64", "UseNativeResolutionFactor", factor);
     CoreSettingsSetValue("Video-General", "VerticalSync", getBool(keys::kVideoVsync, true));
+    // Without framebuffer emulation whole scenes are missing (the Banjo-Tooie world is white). Set on every launch
+    // because older builds saved it off and the menu has no switch for it.
+    CoreSettingsSetValue("Video-GLideN64", "EnableFBEmulation", true);
     // The accurate texture coordinate shaders sample black through gx2gl on this GPU, the fast ones work. Set on
     // every launch so a config written by an older build cannot bring the black textures back.
     CoreSettingsSetValue("Video-GLideN64", "EnableInaccurateTextureCoordinates", true);

@@ -159,6 +159,8 @@ constexpr NamedButton kNamedButtons[] = {
     {"DOWN", BUTTON_DOWN},   {"LEFT", BUTTON_LEFT},   {"RIGHT", BUTTON_RIGHT}, {"STICK_L", BUTTON_STICK_L},
     {"STICK_R", BUTTON_STICK_R}, {"C_UP", BUTTON_C_UP}, {"C_DOWN", BUTTON_C_DOWN},
     {"C_LEFT", BUTTON_C_LEFT}, {"C_RIGHT", BUTTON_C_RIGHT},
+    {"LSTICK_UP", BUTTON_LSTICK_UP}, {"LSTICK_DOWN", BUTTON_LSTICK_DOWN},
+    {"LSTICK_LEFT", BUTTON_LSTICK_LEFT}, {"LSTICK_RIGHT", BUTTON_LSTICK_RIGHT},
 };
 
 //
@@ -835,8 +837,8 @@ void input_GetKeys(int control, BUTTONS* keys)
         // the script replaces the hardware of player 1, buttons and stick
         held = script_buttons_locked(l_state.pollIndex);
         pad.buttons = held;
-        pad.stickX = 0.0f;
-        pad.stickY = 0.0f;
+        pad.stickX = ((held & BUTTON_LSTICK_RIGHT) ? 1.0f : 0.0f) - ((held & BUTTON_LSTICK_LEFT) ? 1.0f : 0.0f);
+        pad.stickY = ((held & BUTTON_LSTICK_UP) ? 1.0f : 0.0f) - ((held & BUTTON_LSTICK_DOWN) ? 1.0f : 0.0f);
     }
 
     if (control == 0 && held != l_state.lastLoggedButtons)
