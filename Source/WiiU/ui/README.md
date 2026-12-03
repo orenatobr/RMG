@@ -1,8 +1,24 @@
 # RMG Wii U UI (rmg_ui)
 
-Status: partial. The browser, main menu, controls, toast, credits and settings Audio/Input tabs were
-captured in Cemu. The settings Video/Menu tabs, the in-game menu and the save/load slot screen crash
-Cemu (see Known issues). Treat this library as work in progress.
+Status: used by the application. The front-end, the in-game menu and the save and load state screens were captured in
+Cemu without crashes.
+
+## Compared with snes9xgx
+
+The structure follows the menus of [snes9xgx](https://github.com/dborth/snes9xgx) (`source/menu/menu.cpp`), with a
+Nintendo 64 theme.
+
+| snes9xgx | Here |
+| --- | --- |
+| Main menu: Choose Game, Settings, Exit | Choose Game, Game Settings, Settings, Credits, Exit |
+| Game browser with a preview panel | Game browser with a preview panel |
+| In-game menu over the frozen frame: Saves, Game Settings, Reset, Main Menu, Close | Resume, Reset Game, Save State, Load State, Game Settings, Exit to Menu, over the frozen frame |
+| Save list with load and save | Four slots to save and load; a slot is used when its state file exists |
+| Game settings: Mappings, Video, Emulation, Cheats, Screenshot | Video, Audio, Input (button mapping) and Menu tabs |
+| Settings: Storage, Menu, Network, Credits | Menu tab (accent colour, sounds, reduced motion) and Credits |
+
+Not implemented: favourites, a cheats screen, per game settings, screenshots (save slots show a placeholder image),
+deleting saves, storage and network settings.
 
 ## Integration
 
@@ -42,10 +58,5 @@ drawing the game frame into the default framebuffer and before `GX2GL_Present()`
 
 ## Known issues
 
-- Intermittent gx2gl crash: `Unsupported vertex format` (attribute decode in the CafeGLSL emitter, format
-  numbers vary between runs) followed by `signal 5`. Reproduced on the in-game overlay (`goto ingame`,
-  also with the overlay off) and the save/load slot screen (`goto save`). The settings tabs and the main
-  menu render on most runs. The renderer uses one fixed layout (vec2 pos, vec2 uv, vec4 color, all
-  GL_FLOAT, one VBO re-uploaded per flush). Not root-caused.
-- `glBufferSubData` on the renderer VBO gave the same crash, so the renderer uses `glBufferData` per flush.
+- Save slot thumbnails are a placeholder, no picture of the saved moment is stored.
 - Some gx2gl "attribute references invalid buffer" warnings appear on some frames.
