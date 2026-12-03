@@ -21,6 +21,7 @@
 #include "app/sd_rom_source.hpp"
 #include "app/ui_input.hpp"
 #include "app/watchdog.hpp"
+#include "GLideN64_custom_ini.h"
 #include "mupen64plus_ini.h"
 #include "Callback.hpp"
 #include "Core.hpp"
@@ -45,18 +46,18 @@ bool registerLibraries() {
            wiiu_register_library("RMG-Input.so", wiiu_rmg_input_table);
 }
 
-// The core looks its ROM database (save type and other per game settings) up in the shared data directory on the SD
-// card. It is embedded in the executable and written there, so the .rpx works on its own. Without it every game is
-// "unknown": Banjo-Tooie then gets a 4 kbit EEPROM and stops at "NO CONTROLLER".
-void installRomDatabase() {
-    const std::filesystem::path path = CoreGetSharedDataDirectory() / "mupen64plus.ini";
+// The core and GLideN64 look their per game files up in the shared data directory on the SD card. They are embedded in
+// the executable and written there, so the .rpx works on its own. Without the ROM database every game is "unknown":
+// Banjo-Tooie then gets a 4 kbit EEPROM and stops at "NO CONTROLLER".
+void installSharedFile(const char *name, const uint8_t *data, std::size_t size) {
+    const std::filesystem::path path = CoreGetSharedDataDirectory() / name;
     std::error_code error;
     // ponytail: an unchanged size means an unchanged file, compare the contents if a release ever keeps the size.
-    if (std::filesystem::file_size(path, error) == mupen64plus_ini_size && !error)
+    if (std::filesystem::file_size(path, error) == size && !error)
         return;
     std::filesystem::create_directories(path.parent_path(), error);
     FILE *file = std::fopen(path.c_str(), "wb");
-    bool written = file != nullptr && std::fwrite(mupen64plus_ini, 1, mupen64plus_ini_size, file) == mupen64plus_ini_size;
+    bool written = file != nullptr && std::fwrite(data, 1, size, file) == size;
     if (file != nullptr)
         written = std::fclose(file) == 0 && written;
     OSReport("[app] %s %s\n", path.c_str(), written ? "written" : "could not be written");
@@ -89,7 +90,8 @@ int main() {
         OSReport("[app] FAIL: cannot mount the SD card\n");
         return 1;
     }
-    installRomDatabase();
+    installSharedFile("mupen64plus.ini", mupen64plus_ini, mupen64plus_ini_size);
+    installSharedFile("GLideN64.custom.ini", GLideN64_custom_ini, GLideN64_custom_ini_size);
     if (!registerLibraries()) {
         OSReport("[app] FAIL: cannot register the static libraries\n");
         return 1;

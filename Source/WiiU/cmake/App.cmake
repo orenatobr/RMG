@@ -32,11 +32,12 @@ target_link_libraries(rmg_wiiu_app PRIVATE
     wiiu_video_plugins rmg_core rmgcore_core_symbols wiiu_audio_plugin wiiu_input_plugin m64p_core gx2gl33 wut)
 # m64p_core publishes M64P_CORE_PROTOTYPES for C users, the app only uses the C++ RMG-Core API.
 target_compile_options(rmg_wiiu_app PRIVATE -UM64P_CORE_PROTOTYPES)
-# The core's ROM database (save type and other per game settings), written to the SD card at startup.
-# GLideN64.custom.ini is left out on purpose: its settings are for framebuffer emulation, which is off, and the Jet
-# Force Gemini section (fbInfoDisabled=0) leaves that game with a black screen.
-dkp_add_embedded_binary_library(rmg_rom_database ${CMAKE_CURRENT_LIST_DIR}/../../3rdParty/mupen64plus-core/data/mupen64plus.ini)
-target_link_libraries(rmg_wiiu_app PRIVATE rmg_rom_database)
+# Per game data of the core (ROM database: save type, timing) and of GLideN64 (framebuffer fixes), written to the SD
+# card at startup.
+dkp_add_embedded_binary_library(rmg_shared_data
+    ${CMAKE_CURRENT_LIST_DIR}/../../3rdParty/mupen64plus-core/data/mupen64plus.ini
+    ${CMAKE_CURRENT_LIST_DIR}/../../3rdParty/mupen64plus-video-GLideN64/ini/GLideN64.custom.ini)
+target_link_libraries(rmg_wiiu_app PRIVATE rmg_shared_data)
 wut_create_rpx(rmg_wiiu_app)
 
 rmg_wiiu_package(rmg_wiiu_app)
