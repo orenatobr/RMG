@@ -5,6 +5,7 @@
  * behave the same. The plugin only reads the devices in GetKeys(), one poll per player and emulated frame.
  */
 #include "wiiu_input.hpp"
+#include "n64_pad.hpp"
 
 #include <coreinit/debug.h>
 #include <coreinit/mutex.h>
@@ -46,12 +47,9 @@ constexpr size_t kMaxScriptLineLength = 128;
 constexpr size_t kMaxScriptEntries = 512;
 constexpr size_t kMaxScriptTokens = 8;
 
-// rumble pak protocol, see the RD_* and PAK_IO_RUMBLE values of RMG-Input
-constexpr unsigned char RD_READPAK = 0x02;
+// rumble motor writes forwarded by the core's rumble pak, see the RD_* and PAK_IO_RUMBLE values of RMG-Input
 constexpr unsigned char RD_WRITEPAK = 0x03;
 constexpr unsigned int PAK_IO_RUMBLE = 0xC000;
-constexpr unsigned int PAK_RUMBLE_DETECT_START = 0x8000;
-constexpr unsigned int PAK_RUMBLE_DETECT_END = 0x9000;
 
 // GamePad rumble pattern, the motor plays it until VPADStopMotor()
 constexpr uint8_t kRumblePattern[] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -400,29 +398,6 @@ PadState read_source(Source source)
     PadState state;
     state.source = Source::None;
     return state;
-}
-
-// Same checksum as RMG-Input (data_crc), it protects the 32 data bytes of a pak transfer.
-unsigned char data_crc(const unsigned char* data, int length)
-{
-    unsigned char remainder = data[0];
-    int byte = 1;
-    unsigned char bit = 0;
-
-    while (byte <= length)
-    {
-        const int highBit = ((remainder & 0x80) != 0);
-        remainder = remainder << 1;
-        remainder += (byte < length && (data[byte] & (0x80 >> bit))) ? 1 : 0;
-        remainder ^= highBit ? 0x85 : 0;
-        bit++;
-        if (bit > 7)
-        {
-            bit = 0;
-            byte++;
-        }
-    }
-    return remainder;
 }
 
 // Starts or stops the rumble motor of player. Called with the state lock held.
@@ -807,11 +782,20 @@ void input_InitiateControllers(CONTROL_INFO info)
     }
     for (int p = 0; p < kPlayerCount; ++p)
     {
-        // raw data, so the core forwards pak transfers (the rumble pak) to ControllerCommand
-        l_state.controls[p].Present = 1;
-        l_state.controls[p].RawData = 1;
-        l_state.controls[p].Plugin = PLUGIN_RAW;
+        // The core answers the controller commands itself and asks GetKeys() for the buttons. With RawData the plugin
+        // would have to answer them all, and the game would see no controller. Player 1 is always plugged in.
+        const Source source = l_state.mappings[p].source;
+        bool present = p == 0 || source == Source::GamePad;
+        if (p != 0 && is_wpad(source))
+        {
+            WPADExtensionType extension{};
+            present = WPADProbe(static_cast<WPADChan>(wpad_channel(source)), &extension) == 0;
+        }
+        l_state.controls[p].Present = present ? 1 : 0;
+        l_state.controls[p].RawData = 0;
+        l_state.controls[p].Plugin = PLUGIN_RUMBLE_PAK;
         l_state.controls[p].Type = CONT_TYPE_STANDARD;
+        INPUT_LOG("InitiateControllers: player %d present=%d", p + 1, present ? 1 : 0);
     }
 }
 
@@ -862,24 +846,14 @@ void input_GetKeys(int control, BUTTONS* keys)
                   static_cast<unsigned int>(held), static_cast<int>(mapping.source), l_state.scriptActive ? 1 : 0);
     }
 
-    auto pressed = [&](N64Button button) {
-        return (mapping.buttons[static_cast<size_t>(button)] & held) != 0;
-    };
-
-    keys->A_BUTTON = pressed(N64Button::A);
-    keys->B_BUTTON = pressed(N64Button::B);
-    keys->Z_TRIG = pressed(N64Button::Z);
-    keys->START_BUTTON = pressed(N64Button::Start);
-    keys->L_TRIG = pressed(N64Button::L);
-    keys->R_TRIG = pressed(N64Button::R);
-    keys->U_DPAD = pressed(N64Button::DUp);
-    keys->D_DPAD = pressed(N64Button::DDown);
-    keys->L_DPAD = pressed(N64Button::DLeft);
-    keys->R_DPAD = pressed(N64Button::DRight);
-    keys->U_CBUTTON = pressed(N64Button::CUp);
-    keys->D_CBUTTON = pressed(N64Button::CDown);
-    keys->L_CBUTTON = pressed(N64Button::CLeft);
-    keys->R_CBUTTON = pressed(N64Button::CRight);
+    uint32_t n64Held = 0;
+    for (size_t i = 0; i < kN64ButtonCount; ++i)
+    {
+        if ((mapping.buttons[i] & held) != 0)
+        {
+            n64Held |= 1u << i;
+        }
+    }
 
     // analog stick: deadzone, then the octagonal gate, the same steps as RMG-Input
     double inputX = pad.stickX;
@@ -892,8 +866,10 @@ void input_GetKeys(int control, BUTTONS* keys)
     int octagonX = 0;
     int octagonY = 0;
     simulate_octagon(mapping.deadzone, inputX, inputY, octagonX, octagonY);
-    keys->X_AXIS = static_cast<signed char>(octagonX);
-    keys->Y_AXIS = static_cast<signed char>(octagonY);
+    unsigned char response[4];
+    PackN64Pad(n64Held, octagonX, octagonY, response);
+    static_assert(sizeof(keys->Value) == sizeof(response), "BUTTONS must be the four response bytes");
+    std::memcpy(&keys->Value, response, sizeof(response));
 }
 
 void input_ControllerCommand(int control, unsigned char* command)
@@ -903,38 +879,12 @@ void input_ControllerCommand(int control, unsigned char* command)
         return;
     }
 
-    Lock lock;
-    if (l_state.controls == nullptr || l_state.controls[control].Plugin != PLUGIN_RAW)
-    {
-        return;
-    }
-
-    unsigned char* data = &command[5];
+    // the core's rumble pak sends only motor writes: data byte 0 is 1 to start and 0 to stop
     const unsigned int address = (static_cast<unsigned int>(command[3]) << 8) + (command[4] & 0xE0u);
-
-    switch (command[2])
+    if (command[2] == RD_WRITEPAK && address == PAK_IO_RUMBLE)
     {
-        case RD_READPAK:
-            // identifies a rumble pak (0x80 in the detection window), any other pak reads as empty
-            if (address >= PAK_RUMBLE_DETECT_START && address < PAK_RUMBLE_DETECT_END)
-            {
-                std::memset(data, 0x80, 32);
-            }
-            else
-            {
-                std::memset(data, 0x00, 32);
-            }
-            data[32] = data_crc(data, 32);
-            break;
-        case RD_WRITEPAK:
-            if (address == PAK_IO_RUMBLE)
-            {
-                set_rumble_locked(control, *data != 0);
-                data[32] = data_crc(data, 32);
-            }
-            break;
-        default:
-            break;
+        Lock lock;
+        set_rumble_locked(control, command[5] != 0);
     }
 }
 

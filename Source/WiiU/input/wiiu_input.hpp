@@ -3,7 +3,7 @@
  *
  * wiiu_rmg_input_table is a static mupen64plus input plugin (registered as "RMG-Input.so"). It reads the
  * GamePad through VPAD and Wii U or Wii controllers through KPAD (Pro Controller, Classic Controller,
- * Wii Remote with Nunchuk), maps them to the N64 pad, emulates the rumble pak and can replay a button
+ * Wii Remote with Nunchuk), maps them to the N64 pad, drives the motor for the core's rumble pak and can replay a button
  * script instead of the hardware, so tests can drive menus and games without a human.
  *
  * The UI uses the functions in namespace wiiu_input. Every call is safe from another thread than the
