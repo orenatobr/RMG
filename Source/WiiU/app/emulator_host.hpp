@@ -30,6 +30,7 @@ class EmulatorHost final : public rmg_ui::UiHost {
     void onLoadState(int slot) override;
     void onCloseGame() override { menuResult_ = MenuResult::kCloseGame; }
     void onExit() override;
+    unsigned int gameFrameTexture() const override { return gameFrame_; }
 
     /** Takes the ROM requested by the UI, if any. Returns false when nothing is pending. */
     bool takePendingRom(std::string *path);
@@ -47,6 +48,8 @@ class EmulatorHost final : public rmg_ui::UiHost {
 
     void onFrame();
     void runInGameMenu();
+    void captureGameFrame();
+    void refreshSaveSlots();
     void finishMenuResult(MenuResult result);
 
     CoreSettingsStore &settings_;
@@ -58,6 +61,7 @@ class EmulatorHost final : public rmg_ui::UiHost {
     bool gameRunning_ = false;
     unsigned frames_ = 0;
     unsigned previousButtons_ = 0;
+    unsigned int gameFrame_ = 0;  // GL texture with the frame shown behind the in-game menu
 };
 
 }  // namespace wiiu_app

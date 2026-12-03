@@ -7,6 +7,8 @@
 #include <whb/gfx.h>
 #include <whb/proc.h>
 
+#include <filesystem>
+
 #include "Cheats.hpp"
 #include "app/watchdog.hpp"
 #include "Emulation.hpp"
@@ -160,9 +162,45 @@ void EmulatorHost::onFrame() {
         runInGameMenu();
 }
 
+// Copies the frame the game just drew into the default framebuffer, so the menu can show it frozen behind itself. The
+// GL bindings are restored because the video plugin caches them.
+void EmulatorHost::captureGameFrame() {
+    const GX2ColorBuffer *tv = WHBGfxGetTVColourBuffer();
+    if (tv == nullptr)
+        return;
+    GLint texture = 0;
+    GLint readFramebuffer = 0;
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &texture);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFramebuffer);
+    if (gameFrame_ == 0)
+        glGenTextures(1, &gameFrame_);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, gameFrame_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glCopyTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 0, 0, static_cast<GLsizei>(tv->surface.width),
+                     static_cast<GLsizei>(tv->surface.height), 0);
+    OSReport("[app] game frame copied for the menu, glError 0x%x\n", static_cast<unsigned>(glGetError()));
+    glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(texture));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFramebuffer));
+}
+
+// A slot is used when its state file exists, which also holds after a restart and differs per game.
+void EmulatorHost::refreshSaveSlots() {
+    for (int slot = 0; slot < rmg_ui::kSaveSlotCount; ++slot) {
+        std::filesystem::path path;
+        std::error_code error;
+        app_->markSlot(slot, CoreGetSaveStatePath(slot, path) && std::filesystem::is_regular_file(path, error));
+    }
+}
+
 void EmulatorHost::runInGameMenu() {
+    captureGameFrame();
     CorePauseEmulation();
     menuResult_ = MenuResult::kNone;
+    refreshSaveSlots();
     app_->setOverlay(true);
     app_->openInGameMenu();
 
