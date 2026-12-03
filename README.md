@@ -16,16 +16,12 @@ The Wii U front-end takes its layout inspiration from
 The port is under development. See the [Wii U port notes](Source/WiiU/README.md) for the current state,
 build instructions and known limitations.
 
-Known limitations in short: the port runs the interpreter only (no dynarec), the threaded video path is off, the
-uniform declaration order is a workaround for a gx2gl uniform-block issue, `glTexStorage2D` crashes under Cemu, and the
-Wii U depth-write default is pending device verification. Developer probes are opt-in (`RMG_WIIU_PROBES`).
+Under Cemu 2.6, Banjo-Kazooie, Majora's Mask, Pokemon Stadium 2, Jet Force Gemini and Conker's Bad Fur Day boot, show
+picture and run through their introductions, and button presses reach the game. Banjo-Tooie renders but does not see a
+controller. The [verification table](Source/WiiU/README.md#verification-results) says what was observed in each run.
 
-**Games do not show a picture yet. Treat the builds as a development preview, not as a usable emulator.**
-
-Verified: the front-end menu renders under Cemu 2.6, ROMs load and the emulation advances, and the endian conversion
-(369 golden cases), shader interface and uniform ordering host tests pass. Not working: game video (see the table in
-the [Wii U port notes](Source/WiiU/README.md#verification-results)). Not verified: audio and input in a game, and
-anything on a real console, including performance (interpreter only).
+**Nothing has been tested on a real console.** The core runs the interpreter only (no dynarec), so expect games to be
+slow on hardware. Audio has not been checked by ear, framebuffer emulation is off and no level has been played through.
 
 ## Releases
 
