@@ -50,6 +50,11 @@ enum Button : uint32_t
     BUTTON_C_DOWN   = 1u << 18,
     BUTTON_C_LEFT   = 1u << 19,
     BUTTON_C_RIGHT  = 1u << 20,
+    // not buttons of a device: scripts use them to push the left stick fully
+    BUTTON_LSTICK_UP    = 1u << 21,
+    BUTTON_LSTICK_DOWN  = 1u << 22,
+    BUTTON_LSTICK_LEFT  = 1u << 23,
+    BUTTON_LSTICK_RIGHT = 1u << 24,
 };
 
 // N64 buttons, in the order of PlayerMapping::buttons.
@@ -121,6 +126,7 @@ bool SetMapping(int player, const PlayerMapping& mapping);
 // Loads a button script for player 1 and enables it: it replaces the hardware input of player 1.
 // Format, one entry per line, lines starting with '#' and empty lines are ignored:
 //   <poll> <BUTTON>[+<BUTTON>...]    the buttons held from that poll on (BUTTON as in wiiu_input.cpp)
+//                                    LSTICK_UP, LSTICK_DOWN, LSTICK_LEFT and LSTICK_RIGHT push the left stick
 //   <poll> NONE                      releases every button
 // poll is the index of the GetKeys() poll of player 1 (one per emulated frame), it must not decrease.
 // The file must be at most 16 KiB, have at most 512 entries and at most 128 characters per line.
