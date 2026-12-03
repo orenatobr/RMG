@@ -4,6 +4,16 @@
 #include <memory>
 #include <set>
 
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
+
+#ifdef __WIIU__
+void wiiuForgetShader(GLuint _shader);
+#endif
+
 namespace opengl {
 
 	bool FunctionWrapper::m_threaded_wrapper = false;
@@ -197,16 +207,20 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlDisableCommand::get(cap));
-		else
+		else {
 			ptrDisable(cap);
+			WIIU_PROBE_AFTER("glDisable");
+		}
 	}
 
 	void FunctionWrapper::wrEnable(GLenum cap)
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlEnableCommand::get(cap));
-		else
+		else {
 			ptrEnable(cap);
+			WIIU_PROBE_AFTER("glEnable");
+		}
 	}
 
 	void FunctionWrapper::wrDisablei(GLenum target, GLuint index)
@@ -253,8 +267,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlBindTextureCommand::get(target, texture));
-		else
+		else {
 			ptrBindTexture(target, texture);
+			WIIU_PROBE_AFTER("glBindTexture");
+		}
 	}
 
 	void FunctionWrapper::wrTexImage2D(GLenum target, GLint level, GLint internalformat, GLsizei width, GLsizei height, GLint border, GLenum format, GLenum type, const void *pixels)
@@ -274,16 +290,20 @@ namespace opengl {
 			executeCommand(GlTexImage2DCommand::get(target, level, internalformat, width, height, border,
 				format, type, data));
 		}
-		else
+		else {
 			ptrTexImage2D(target, level, internalformat, width, height, border, format, type, pixels);
+			WIIU_PROBE_AFTER("glTexImage2D");
+		}
 	}
 
 	void FunctionWrapper::wrTexParameteri(GLenum target, GLenum pname, GLint param)
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlTexParameteriCommand::get(target, pname, param));
-		else
+		else {
 			ptrTexParameteri(target, pname, param);
+			WIIU_PROBE_AFTER("glTexParameteri");
+		}
 	}
 
 	void FunctionWrapper::wrGetIntegerv(GLenum pname, GLint* data)
@@ -349,7 +369,12 @@ namespace opengl {
 				executeCommand(GlDrawArraysUnbufferedCommand::get(mode, first, count, buffer));
 			}
 		} else {
+			WIIU_PROBE_PRE_DRAW(mode, count);
+			WIIU_PROBE_DRAW("glDrawArrays");
 			ptrDrawArrays(mode, first, count);
+			WIIU_PROBE_AFTER("glDrawArrays");
+			WIIU_PROBE_SYNC();
+			WIIU_PROBE_REPLAY_ARRAYS(mode, first, count);
 		}
 	}
 
@@ -372,7 +397,12 @@ namespace opengl {
 	void FunctionWrapper::wrDrawElements(GLenum mode, GLsizei count, GLenum type, const void *indices)
 	{
 		if (!m_threaded_wrapper) {
+			WIIU_PROBE_PRE_DRAW(mode, count);
+			WIIU_PROBE_P1_ELEMENTS(mode, count);
+			WIIU_PROBE_DRAW("glDrawElements");
 			ptrDrawElements(mode, count, type, indices);
+			WIIU_PROBE_AFTER("glDrawElements");
+			WIIU_PROBE_SYNC();
 			return;
 		}
 
@@ -432,8 +462,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlClearCommand::get(mask));
-		else
+		else {
 			ptrClear(mask);
+			WIIU_PROBE_AFTER("glClear");
+		}
 	}
 
 	void FunctionWrapper::wrClearBufferfv(GLenum buffer, GLint drawbuffer, const GLfloat *value)
@@ -491,8 +523,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlTexParameterfCommand::get(target, pname, param));
-		else
+		else {
 			ptrTexParameterf(target, pname, param);
+			WIIU_PROBE_AFTER("glTexParameterf");
+		}
 	}
 
 	void FunctionWrapper::wrActiveTexture(GLenum texture)
@@ -535,8 +569,13 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlCompileShaderCommand::get(shader));
-		else
+		else {
+#if defined(RMG_WIIU_PROBES)
+			wiiu_probe::compileTimed(shader);
+#else
 			ptrCompileShader(shader);
+#endif
+		}
 	}
 
 	void FunctionWrapper::wrShaderSource(GLuint shader, GLsizei count, const GLchar *const*string, const GLint *length)
@@ -585,8 +624,13 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlLinkProgramCommand::get(program));
-		else
+		else {
+#if defined(RMG_WIIU_PROBES)
+			wiiu_probe::onLink(program);
+#else
 			ptrLinkProgram(program);
+#endif
+		}
 	}
 
 	void FunctionWrapper::wrMaxShaderCompilerThreads(GLuint count)
@@ -603,8 +647,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlUseProgramCommand::get(program));
-		else
+		else {
 			ptrUseProgram(program);
+			WIIU_PROBE_AFTER("glUseProgram");
+		}
 	}
 
 	GLint FunctionWrapper::wrGetUniformLocation(GLuint program, const GLchar *name)
@@ -698,8 +744,12 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlDeleteShaderCommand::get(shader));
-		else
+		else {
+#ifdef __WIIU__
+			wiiuForgetShader(shader);
+#endif
 			ptrDeleteShader(shader);
+		}
 	}
 
 	void FunctionWrapper::wrDeleteProgram(GLuint program)
@@ -771,8 +821,10 @@ namespace opengl {
 				executeCommand(GlVertexAttribPointerUnbufferedCommand::get(index, size, type, normalized, stride, pointer));
 			}
 		}
-		else
+		else {
 			ptrVertexAttribPointer(index, size, type, normalized, stride, pointer);
+			WIIU_PROBE_AFTER("glVertexAttribPointer");
+		}
 	}
 
 	void FunctionWrapper::wrBindAttribLocation(GLuint program, GLuint index, const GLchar *name)
@@ -837,16 +889,21 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executePriorityCommand(GlGenFramebuffersCommand::get(n, framebuffers));
-		else
+		else {
 			ptrGenFramebuffers(n, framebuffers);
+			WIIU_PROBE_AFTER("glGenFramebuffers");
+		}
 	}
 
 	void FunctionWrapper::wrBindFramebuffer(GLenum target, GLuint framebuffer)
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlBindFramebufferCommand::get(target, framebuffer));
-		else
+		else {
+			WIIU_PROBE_BIND_FB(target, framebuffer);
 			ptrBindFramebuffer(target, framebuffer);
+			WIIU_PROBE_AFTER("glBindFramebuffer");
+		}
 	}
 
 	void FunctionWrapper::wrDeleteFramebuffers(GLsizei n, const GLuint *framebuffers)
@@ -854,16 +911,20 @@ namespace opengl {
 		if (m_threaded_wrapper) {
 			PoolBufferPointer framebuffersPtr = OpenGlCommand::m_ringBufferPool.createPoolBuffer(reinterpret_cast<const char*>(framebuffers), n*sizeof(GLuint));
 			executeCommand(GlDeleteFramebuffersCommand::get(n, framebuffersPtr));
-		} else
+		} else {
 			ptrDeleteFramebuffers(n, framebuffers);
+			WIIU_PROBE_AFTER("glDeleteFramebuffers");
+		}
 	}
 
 	void FunctionWrapper::wrFramebufferTexture2D(GLenum target, GLenum attachment, GLenum textarget, GLuint texture, GLint level)
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlFramebufferTexture2DCommand::get(target, attachment, textarget, texture, level));
-		else
+		else {
 			ptrFramebufferTexture2D(target, attachment, textarget, texture, level);
+			WIIU_PROBE_AFTER("glFramebufferTexture2D");
+		}
 	}
 
 	void FunctionWrapper::wrTexImage2DMultisample(GLenum target, GLsizei samples, GLenum internalformat, GLsizei width, GLsizei height, GLboolean fixedsamplelocations)
@@ -919,8 +980,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlFramebufferRenderbufferCommand::get(target, attachment, renderbuffertarget, renderbuffer));
-		else
+		else {
 			ptrFramebufferRenderbuffer(target, attachment, renderbuffertarget, renderbuffer);
+			WIIU_PROBE_AFTER("glFramebufferRenderbuffer");
+		}
 	}
 
 	GLenum FunctionWrapper::wrCheckFramebufferStatus(GLenum target)
@@ -943,8 +1006,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlBlitFramebufferCommand::get(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter));
-		else
+		else {
 			ptrBlitFramebuffer(srcX0, srcY0, srcX1, srcY1, dstX0, dstY0, dstX1, dstY1, mask, filter);
+			WIIU_PROBE_AFTER("glBlitFramebuffer");
+		}
 	}
 
 	void FunctionWrapper::wrGenVertexArrays(GLsizei n, GLuint* arrays)
@@ -959,8 +1024,10 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlBindVertexArrayCommand::get(array));
-		else
+		else {
 			ptrBindVertexArray(array);
+			WIIU_PROBE_AFTER("glBindVertexArray");
+		}
 	}
 
 	void FunctionWrapper::wrDeleteVertexArrays(GLsizei n, const GLuint *arrays)
@@ -986,8 +1053,10 @@ namespace opengl {
 			GlBindBufferCommand::setBoundBuffer(target, buffer);
 			executeCommand(GlBindBufferCommand::get(target, buffer));
 		}
-		else
+		else {
 			ptrBindBuffer(target, buffer);
+			WIIU_PROBE_AFTER("glBindBuffer");
+		}
 	}
 
 	void  FunctionWrapper::wrBufferData(GLenum target, GLsizeiptr size, const void *data, GLenum usage)
@@ -1361,8 +1430,11 @@ namespace opengl {
 	{
 		if (m_threaded_wrapper)
 			executeCommand(GlDrawRangeElementsBaseVertexCommand::get(mode, start, end, count, type, indices, basevertex));
-		else
+		else {
+			WIIU_PROBE_DRAW("glDrawRangeElementsBaseVertex");
 			ptrDrawRangeElementsBaseVertex(mode, start, end, count, type, indices, basevertex);
+			WIIU_PROBE_AFTER("glDrawRangeElementsBaseVertex");
+		}
 	}
 
 	void FunctionWrapper::wrFlushMappedBufferRange(GLenum target, GLintptr offset, GLsizeiptr length)

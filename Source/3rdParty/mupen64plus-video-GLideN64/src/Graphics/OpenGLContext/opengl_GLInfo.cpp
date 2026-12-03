@@ -202,6 +202,11 @@ void GLInfo::init() {
 	ext_fetch_arm =  Utils::isExtensionSupported(*this, "GL_ARM_shader_framebuffer_fetch") && !ext_fetch;
 
 	dual_source_blending = !isGLESX || ((!isGLES2) && (Utils::isExtensionSupported(*this, "GL_EXT_blend_func_extended") && !isAnyAdreno));
+#ifdef __WIIU__
+	/* RMG Wii U: gx2gl and CafeGLSL reject layout(index = 1) outputs (duplicate location check), so the
+	 * dual source path is disabled and the single output shader variant is used. */
+	dual_source_blending = false;
+#endif
 	anisotropic_filtering = Utils::isExtensionSupported(*this, "GL_EXT_texture_filter_anisotropic");
 
 #ifdef OS_ANDROID

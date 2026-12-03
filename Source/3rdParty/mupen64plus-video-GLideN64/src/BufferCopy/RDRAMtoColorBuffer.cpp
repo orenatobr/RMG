@@ -1,4 +1,5 @@
 #include "RDRAMtoColorBuffer.h"
+#include "../endian_rdram.h"
 
 #include <FrameBufferInfo.h>
 #include <FrameBuffer.h>
@@ -117,7 +118,7 @@ bool _copyBufferFromRdram(u32 _address, u32* _dst, u32(*converter)(TSrc _c, bool
 	const u32 y1 = _y0 + _height;
 	for (u32 y = _y0; y < y1; ++y) {
 		for (u32 x = _x0; x < _width; ++x) {
-			idx = (x + y *_width) ^ _xor;
+			idx = (x + y *_width) ^ _xor; // endian: keep, element XOR passed in by the callers (RDRAM_ELEM16_XOR or 0)
 			if (idx >= bound)
 				break;
 			col = src[idx];
@@ -151,7 +152,7 @@ bool _copyPixelsFromRdram(u32 _address, const std::vector<u32> & _vecAddress, u3
 			return false;
 		col = src[idx];
 		summ += col;
-		_dst[(w + h * _width) ^ _xor] = converter(col, _fullAlpha);
+		_dst[(w + h * _width) ^ _xor] = converter(col, _fullAlpha); // endian: keep, element XOR passed in by the callers (RDRAM_ELEM16_XOR or 0)
 	}
 
 	return summ != 0;
@@ -168,7 +169,7 @@ u32 RGBA16ToABGR32(u16 col, bool _fullAlpha)
 		a = 0xFF;
 	else
 		a = (col & 1) > 0 ? 0xFF : 0U;
-	return ((a << 24) | (b << 16) | (g << 8) | r);
+	return le32_to_host((a << 24) | (b << 16) | (g << 8) | r);
 }
 
 static
@@ -182,7 +183,7 @@ u32 RGBA32ToABGR32(u32 col, bool _fullAlpha)
 		a = 0xFF;
 	else
 		a = col & 0xFF;
-	return ((a << 24) | (b << 16) | (g << 8) | r);
+	return le32_to_host((a << 24) | (b << 16) | (g << 8) | r);
 }
 
 void RDRAMtoColorBuffer::_copyFromRDRAM(u32 _height, bool _fullAlpha)
@@ -222,12 +223,12 @@ void RDRAMtoColorBuffer::_copyFromRDRAM(u32 _height, bool _fullAlpha)
 	bool bCopy;
 	if (m_vecAddress.empty()) {
 		if (m_pCurBuffer->m_size == G_IM_SIZ_16b)
-			bCopy = _copyBufferFromRdram<u16>(address, pDst, RGBA16ToABGR32, 1, x0, y0, width, height, _fullAlpha);
+			bCopy = _copyBufferFromRdram<u16>(address, pDst, RGBA16ToABGR32, RDRAM_ELEM16_XOR, x0, y0, width, height, _fullAlpha);
 		else
 			bCopy = _copyBufferFromRdram<u32>(address, pDst, RGBA32ToABGR32, 0, x0, y0, width, height, _fullAlpha);
 	} else {
 		if (m_pCurBuffer->m_size == G_IM_SIZ_16b)
-			bCopy = _copyPixelsFromRdram<u16>(address, m_vecAddress, pDst, RGBA16ToABGR32, 1, width, height, _fullAlpha);
+			bCopy = _copyPixelsFromRdram<u16>(address, m_vecAddress, pDst, RGBA16ToABGR32, RDRAM_ELEM16_XOR, width, height, _fullAlpha);
 		else
 			bCopy = _copyPixelsFromRdram<u32>(address, m_vecAddress, pDst, RGBA32ToABGR32, 0, width, height, _fullAlpha);
 	}

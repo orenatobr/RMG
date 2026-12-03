@@ -1,4 +1,6 @@
 #include <assert.h>
+#include "endian_rdram.h"
+#include "endian_tmem.h"
 #include <algorithm>
 #include <cmath>
 #include "GLideN64.h"
@@ -196,7 +198,7 @@ void gDPSetTextureImage(u32 format, u32 size, u32 width, u32 address)
 	if (gSP.DMAOffsets.tex_offset != 0) {
 		if (format == G_IM_FMT_RGBA) {
 			u16 * t = reinterpret_cast<u16*>(RDRAM + gSP.DMAOffsets.tex_offset);
-			gSP.DMAOffsets.tex_shift = t[gSP.DMAOffsets.tex_count ^ 1];
+			gSP.DMAOffsets.tex_shift = t[gSP.DMAOffsets.tex_count ^ RDRAM_ELEM16_XOR];
 			gDP.textureImage.address += gSP.DMAOffsets.tex_shift;
 		} else {
 			gSP.DMAOffsets.tex_offset = 0;
@@ -476,12 +478,12 @@ void gDPLoadTile32b(u32 uls, u32 ult, u32 lrs, u32 lrt)
 	for (u32 j = 0; j < height; ++j) {
 		tline = tbase + line * j;
 		s = ((j + ult) * gDP.textureImage.width) + uls;
-		xorval = (j & 1) ? 3 : 1;
+		xorval = (j & 1) ? 3 : 1; // endian: keep, TMEM odd line selector (xorval), same bytes on both hosts
 		for (u32 i = 0; i < width; ++i) {
 			c = src[addr + s + i];
-			ptr = ((tline + i) ^ xorval) & 0x3ff;
-			tmem16[ptr] = c >> 16;
-			tmem16[ptr | 0x400] = c & 0xffff;
+			ptr = ((tline + i) ^ xorval) & 0x3ff; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
+			tmem_store_halfword(tmem16, ptr, static_cast<u16>(c >> 16));
+			tmem_store_halfword(tmem16, ptr | 0x400, static_cast<u16>(c & 0xffff));
 		}
 	}
 }
@@ -617,26 +619,26 @@ void gDPLoadBlock32(u32 uls,u32 lrs, u32 dxt)
 		u32 c = 0;
 		for (u32 i = 0; i < width; i += 2) {
 			oldt = t;
-			t = ((j >> 11) & 1) ? 3 : 1;
+			t = ((j >> 11) & 1) ? 3 : 1; // endian: keep, TMEM odd line selector (xorval), same bytes on both hosts
 			if (t != oldt)
 				i += line;
-			ptr = ((tb + i) ^ t) & 0x3ff;
+			ptr = ((tb + i) ^ t) & 0x3ff; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 			c = src[addr + i];
-			tmem16[ptr] = c >> 16;
-			tmem16[ptr | 0x400] = c & 0xffff;
-			ptr = ((tb + i + 1) ^ t) & 0x3ff;
+			tmem_store_halfword(tmem16, ptr, static_cast<u16>(c >> 16));
+			tmem_store_halfword(tmem16, ptr | 0x400, static_cast<u16>(c & 0xffff));
+			ptr = ((tb + i + 1) ^ t) & 0x3ff; // endian: keep, TMEM logical index (odd line swap), same bytes on both hosts
 			c = src[addr + i + 1];
-			tmem16[ptr] = c >> 16;
-			tmem16[ptr | 0x400] = c & 0xffff;
+			tmem_store_halfword(tmem16, ptr, static_cast<u16>(c >> 16));
+			tmem_store_halfword(tmem16, ptr | 0x400, static_cast<u16>(c & 0xffff));
 			j += dxt;
 		}
 	} else {
 		u32 c, ptr;
 		for (u32 i = 0; i < width; i++) {
-			ptr = ((tb + i) ^ 1) & 0x3ff;
+			ptr = ((tb + i) ^ 1) & 0x3ff; // endian: keep, TMEM element index for odd lines, same bytes on both hosts
 			c = src[addr + i];
-			tmem16[ptr] = c >> 16;
-			tmem16[ptr | 0x400] = c & 0xffff;
+			tmem_store_halfword(tmem16, ptr, static_cast<u16>(c >> 16));
+			tmem_store_halfword(tmem16, ptr | 0x400, static_cast<u16>(c & 0xffff));
 		}
 	}
 }
@@ -750,7 +752,7 @@ void gDPLoadTLUT( u32 tile, u32 uls, u32 ult, u32 lrs, u32 lrt )
 	int i = 0;
 	while (i < count) {
 		for (u16 j = 0; (j < 16) && (i < count); ++j, ++i) {
-			dest[(destIdx | 0x0400) & 0x07FF] = swapword(*reinterpret_cast<u16*>(RDRAM + (address ^ 2)));
+			tmem_store_palette_halfword(dest, (destIdx | 0x0400) & 0x07FF, *reinterpret_cast<u16*>(RDRAM + (address ^ RDRAM_HALF_XOR)));
 			address += 2;
 			destIdx += 4;
 		}

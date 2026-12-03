@@ -3,6 +3,7 @@
  */
 
 #include <assert.h>
+#include "../endian_rdram.h"
 #include <stdlib.h>
 #include <time.h>
 #include <memory.h>
@@ -86,7 +87,7 @@ void F5INDI_LoadSTMatrix()
 	const u16* mtx_f = CAST_DMEM(const u16*, 0xE60);
 	s32 * mtx = getIndiData().mtx_st_adjust;
 	for (u32 i = 0; i < 16; ++i)
-		mtx[i] = (mtx_i[i ^ 1] << 16) | mtx_f[i ^ 1];
+		mtx[i] = (mtx_i[i ^ RDRAM_ELEM16_XOR] << 16) | mtx_f[i ^ RDRAM_ELEM16_XOR];
 }
 
 static
@@ -146,7 +147,7 @@ void F5INDI_Lighting_Overlay1(u32 _w0, u32 _w1)
 	const u32 S = ((_SHIFTR(_w1, 24, 7) << 2) + 4) & 0xFFF8;
 	memset(DMEM + 0xD40, 0, S);
 
-	u8 L = *(DMEM + (0x58B ^ 3));
+	u8 L = *(DMEM + (0x58B ^ RDRAM_BYTE_XOR));
 	if (L == 0) {
 		*CAST_DMEM(u64*, 0x05B0) = 0U;
 		return;
@@ -209,7 +210,7 @@ void F5INDI_Lighting_Overlay1(u32 _w0, u32 _w1)
 					++V;
 					s16 Z1 = (s16)_SHIFTR(*V, 16, 16);
 
-					const u32 addr = 0x170 + offsetAddr[offsetAddrIdx ^ 3];
+					const u32 addr = 0x170 + offsetAddr[offsetAddrIdx ^ RDRAM_BYTE_XOR];
 					if (addr >= 0x1000 && showErrorMessage) {
 						dwnd().getDrawer().showMessage("Wrong data address detected!!! Please report to developers.\n", Milliseconds(5000));
 						showErrorMessage = false;
@@ -237,7 +238,7 @@ void F5INDI_Lighting_Overlay1(u32 _w0, u32 _w1)
 					u32 D = (_SHIFTR(*V, 24, 8) * P1) >> 16;
 					u32 E = (_SHIFTR(*V, 16, 8) * P1) >> 16;
 					u32 F = (_SHIFTR(*V, 8, 8) * P1) >> 16;
-					u32 J = (_SHIFTR(factors[j], 0, 8) * data[0x3 ^ 3]) >> 8;
+					u32 J = (_SHIFTR(factors[j], 0, 8) * data[0x3 ^ RDRAM_BYTE_XOR]) >> 8;
 
 					if (*light == 4) {
 						*dst = J;
@@ -249,9 +250,9 @@ void F5INDI_Lighting_Overlay1(u32 _w0, u32 _w1)
 						*dst = std::min(*dst + D, 0xFFU);
 						dst++;
 					} else {
-						D += (_SHIFTR(factors[j], 24, 8) * data[0x0 ^ 3]) >> 8;
-						E += (_SHIFTR(factors[j], 16, 8) * data[0x1 ^ 3]) >> 8;
-						F += (_SHIFTR(factors[j], 8, 8) * data[0x2 ^ 3]) >> 8;
+						D += (_SHIFTR(factors[j], 24, 8) * data[0x0 ^ RDRAM_BYTE_XOR]) >> 8;
+						E += (_SHIFTR(factors[j], 16, 8) * data[0x1 ^ RDRAM_BYTE_XOR]) >> 8;
+						F += (_SHIFTR(factors[j], 8, 8) * data[0x2 ^ RDRAM_BYTE_XOR]) >> 8;
 						*dst = J;
 						dst++;
 						*dst = std::min(F >> 1, 0xFFU);
@@ -294,7 +295,7 @@ void F5INDI_Lighting_Overlay2(u32 _w0, u32 _w1)
 	const u32 S = ((_SHIFTR(_w1, 24, 7) << 2) + 4) & 0xFFF8;
 	memset(DMEM + 0xD40, 0, S + 8);
 
-	u8 L = *(DMEM + (0x58B ^ 3));
+	u8 L = *(DMEM + (0x58B ^ RDRAM_BYTE_XOR));
 	if (L == 0) {
 		*CAST_DMEM(u64*, 0x05B0) = 0U;
 		return;
@@ -464,7 +465,7 @@ void F5INDI_RebuildAndAdjustColors(u32 _w0, u32 _w1)
 	const u16* data = CAST_DMEM(const u16*, addr);
 	std::vector<u32> vres(count);
 	for (u32 i = 0; i < count; ++i) {
-		u16 V = data[i ^ 1];
+		u16 V = data[i ^ RDRAM_ELEM16_XOR];
 		u32 R = (V >> 8) & 0xF8;
 		u32 G = (V & 0x7E0) >> 3;
 		u32 B = (V & 0x1F) << 3;
@@ -482,16 +483,16 @@ const SWVertex * F5INDI_LoadVtx(u32 _w0, u32 _w1, std::vector<SWVertex> & _vres)
 	const u32 base_addr = *CAST_DMEM(const u32*, 0x154);
 	u32 * pres = reinterpret_cast<u32*>(_vres.data());
 	const u16* v0_data = CAST_DMEM(const u16*, 0x128);
-	const u16 X0 = v0_data[0x0 ^ 1];
-	const u16 Y0 = v0_data[0x1 ^ 1];
-	const u16 Z0 = v0_data[0x2 ^ 1];
+	const u16 X0 = v0_data[0x0 ^ RDRAM_ELEM16_XOR];
+	const u16 Y0 = v0_data[0x1 ^ RDRAM_ELEM16_XOR];
+	const u16 Z0 = v0_data[0x2 ^ RDRAM_ELEM16_XOR];
 	for (u32 i = 0; i < count; ++i) {
-		const u32 rdram_addr = dmem_data[i ^ 1] * 6 + base_addr;
+		const u32 rdram_addr = dmem_data[i ^ RDRAM_ELEM16_XOR] * 6 + base_addr;
 		const u16* rdram_data = CAST_RDRAM(const u16*, (rdram_addr & 0x00FFFFF8));
 		const u32 shift = (rdram_addr & 7) >> 1;
-		const u16 X = rdram_data[(shift + 0) ^ 1] + X0;
-		const u16 Y = rdram_data[(shift + 1) ^ 1] + Y0;
-		const u16 Z = rdram_data[(shift + 2) ^ 1] + Z0;
+		const u16 X = rdram_data[(shift + 0) ^ RDRAM_ELEM16_XOR] + X0;
+		const u16 Y = rdram_data[(shift + 1) ^ RDRAM_ELEM16_XOR] + Y0;
+		const u16 Z = rdram_data[(shift + 2) ^ RDRAM_ELEM16_XOR] + Z0;
 		*pres++ = (X << 16) | Y;
 		*pres++ = Z << 16;
 	}
@@ -505,17 +506,17 @@ const SWVertex * F5INDI_AdjustVtx(u32 _w0, u32 _w1, std::vector<SWVertex> & _vre
 	if (*CAST_DMEM(const u64*, 0x128) == 0)
 		return CAST_DMEM(const SWVertex*, dmem_addr);
 	const u16* v0_data = CAST_DMEM(const u16*, 0x128);
-	const u16 X0 = v0_data[0x0 ^ 1];
-	const u16 Y0 = v0_data[0x1 ^ 1];
-	const u16 Z0 = v0_data[0x2 ^ 1];
+	const u16 X0 = v0_data[0x0 ^ RDRAM_ELEM16_XOR];
+	const u16 Y0 = v0_data[0x1 ^ RDRAM_ELEM16_XOR];
+	const u16 Z0 = v0_data[0x2 ^ RDRAM_ELEM16_XOR];
 	const u32 count = _SHIFTR(_w1, 24, 7);
 	_vres.resize(count);
 	u32 * pres = reinterpret_cast<u32*>(_vres.data());
 	const u16* dmem_data = CAST_DMEM(const u16*, dmem_addr);
 	for (u32 i = 0; i < count; ++i) {
-		const u16 X = dmem_data[0x0 ^ 1] + X0;
-		const u16 Y = dmem_data[0x1 ^ 1] + Y0;
-		const u16 Z = dmem_data[0x2 ^ 1] + Z0;
+		const u16 X = dmem_data[0x0 ^ RDRAM_ELEM16_XOR] + X0;
+		const u16 Y = dmem_data[0x1 ^ RDRAM_ELEM16_XOR] + Y0;
+		const u16 Z = dmem_data[0x2 ^ RDRAM_ELEM16_XOR] + Z0;
 		*pres++ = (X << 16) | Y;
 		*pres++ = Z << 16;
 		dmem_data += 4;
@@ -562,7 +563,7 @@ void F5INDI_MoveMem(u32 _w0, u32 _w1)
 
 	case 0x00300000:
 		// Set num of lights
-		*(DMEM + (0x058B^3)) = static_cast<u8>(_w1 >> 24);
+		*(DMEM + (0x058B^ RDRAM_BYTE_XOR)) = static_cast<u8>(_w1 >> 24);
 		break;
 
 	case 0x00500000:
@@ -579,7 +580,7 @@ void F5INDI_MoveMem(u32 _w0, u32 _w1)
 			const u32 F = (_w0 >> 22);
 			if ((F & 2) != 0)
 				F5INDI_RebuildAndAdjustColors(_w0, _w1);
-			const u8 L = *(DMEM + (0x58B ^ 3));
+			const u8 L = *(DMEM + (0x58B ^ RDRAM_BYTE_XOR));
 			const u32 C = _SHIFTR(_w1, 24, 8) | L;
 			if ((C & 0x80) == 0) {
 				if ((F & 1) != 0)
@@ -633,15 +634,15 @@ void F5INDI_CalcST(const u32* params, u32 * _st)
 	for (u32 i = 0; i < num; ++i) {
 		const u32 idx = _SHIFTR(params[i + 4], 0, 8);
 		const s16 * coords = CAST_DMEM(const s16*, 0x170 + idx);
-		s16 X = coords[0x0 ^ 1];
-		s16 Y = coords[0x1 ^ 1];
-		s16 Z = coords[0x2 ^ 1];
+		s16 X = coords[0x0 ^ RDRAM_ELEM16_XOR];
+		s16 Y = coords[0x1 ^ RDRAM_ELEM16_XOR];
+		s16 Z = coords[0x2 ^ RDRAM_ELEM16_XOR];
 		s32 X1 = X * mtx[0 + 4 * 0] + Y * mtx[0 + 4 * 1] + Z * mtx[0 + 4 * 2] + mtx[0 + 4 * 3];
 		s32 Y1 = X * mtx[1 + 4 * 0] + Y * mtx[1 + 4 * 1] + Z * mtx[1 + 4 * 2] + mtx[1 + 4 * 3];
 		s32 Z1 = X * mtx[2 + 4 * 0] + Y * mtx[2 + 4 * 1] + Z * mtx[2 + 4 * 2] + mtx[2 + 4 * 3];
-		X1 -= static_cast<s32>(static_cast<u32>(subs[0x0 ^ 1]) << 16);
-		Y1 -= static_cast<s32>(static_cast<u32>(subs[0x1 ^ 1]) << 16);
-		Z1 -= static_cast<s32>(static_cast<u32>(subs[0x2 ^ 1]) << 16);
+		X1 -= static_cast<s32>(static_cast<u32>(subs[0x0 ^ RDRAM_ELEM16_XOR]) << 16);
+		Y1 -= static_cast<s32>(static_cast<u32>(subs[0x1 ^ RDRAM_ELEM16_XOR]) << 16);
+		Z1 -= static_cast<s32>(static_cast<u32>(subs[0x2 ^ RDRAM_ELEM16_XOR]) << 16);
 		u64 X2 = static_cast<u64>(X1);
 		u64 X2_2 = (X2 * X2) >> 16;
 		u64 Y2 = static_cast<u64>(Y1);
@@ -656,8 +657,8 @@ void F5INDI_CalcST(const u32* params, u32 * _st)
 		D = 0xFFFFFFFF / (D * 0x300);
 		u32 V = static_cast<u32>((D * X2) >> 16);
 		u32 W = static_cast<u32>((D * Y2) >> 16);
-		u32 S = (V * muls[0x0 ^ 1]) >> 16;
-		u32 T = (W * muls[0x1 ^ 1]) >> 16;
+		u32 S = (V * muls[0x0 ^ RDRAM_ELEM16_XOR]) >> 16;
+		u32 T = (W * muls[0x1 ^ RDRAM_ELEM16_XOR]) >> 16;
 		_st[i] = (S << 16) | T;
 	}
 }
@@ -874,22 +875,22 @@ void F5INDI_GenParticlesVertices()
 	while (U != 0) {
 		SWVertex * vertex = CAST_DMEM(SWVertex*, vtxAddr);
 		u16* light = CAST_DMEM(u16*, lightAddr);
-		u16 F = (((light[0x0 ^ 1] << 12) + light[0x1 ^ 1] * corrector) << 4) >> 16;
+		u16 F = (((light[0x0 ^ RDRAM_ELEM16_XOR] << 12) + light[0x1 ^ RDRAM_ELEM16_XOR] * corrector) << 4) >> 16;
 		bool endCycle = false;
 		if ((M & 0x2000) == 0) {
 			// Step 2
 			s16 F1;
 			do {
-				F = (((light[0x0 ^ 1] << 12) + light[0x1 ^ 1] * corrector) << 4) >> 16;
+				F = (((light[0x0 ^ RDRAM_ELEM16_XOR] << 12) + light[0x1 ^ RDRAM_ELEM16_XOR] * corrector) << 4) >> 16;
 				F1 = F + 0xF000;
 				if (F1 < 0) {
-					light[0x0 ^ 1] = F;
+					light[0x0 ^ RDRAM_ELEM16_XOR] = F;
 					if ((M & 0x40) != 0)
 						vertex->flag = (((F >> 4)&0xFC) << 8) | (vertex->flag & 0xFF);
 					if ((M & 0x20) != 0)
 						vertex->flag = ((F >> 4) & 0xFC) | (vertex->flag & 0xFF00);
 				} else {
-					light[0x0 ^ 1] = 0U;
+					light[0x0 ^ RDRAM_ELEM16_XOR] = 0U;
 					if ((M & 0x4000) != 0) {
 						//const u32 dpc_clock = *REG.DPC_CLOCK;
 						const u32 dpc_clock = static_cast<u32>(time(NULL)) - dpc_clock0;
@@ -1437,7 +1438,7 @@ void F5Naboo_CopyData00()
 	memcpy(DMEM + 0xC68, RDRAM + _SHIFTR(params[1], 8, 24), 0xF0);
 
 	// Step 6
-	*(DMEM + (0x37E ^ 3)) = 0xFF;
+	*(DMEM + (0x37E ^ RDRAM_BYTE_XOR)) = 0xFF;
 
 	const u32 data_D58[] = {
 		0x06000628
@@ -1468,9 +1469,9 @@ void F5Naboo_PrepareAndDrawTriangle(const u32 _vert[3], GraphicsDrawer & _drawer
 		return;
 
 	const u16 A = _SHIFTR(*CAST_DMEM(const u32*, 0x100), 8, 16);
-	const u8 B = *(DMEM + (0x103 ^ 3));
+	const u8 B = *(DMEM + (0x103 ^ RDRAM_BYTE_XOR));
 	const u32 C = A | B;
-	CAST_DMEM(u16*, 0x100)[0x0 ^ 1] = C;
+	CAST_DMEM(u16*, 0x100)[0x0 ^ RDRAM_ELEM16_XOR] = C;
 
 	auto doCommands = [](u32 addr)
 	{
@@ -1506,7 +1507,7 @@ void F5Naboo_PrepareAndDrawTriangle(const u32 _vert[3], GraphicsDrawer & _drawer
 	*CAST_DMEM(u32*, 0xE70) = E;
 	const u32 F = E | 0x00100000;
 	*CAST_DMEM(u32*, 0xE60) = F;
-	const u8 G = *(DMEM + (0x101 ^ 3));
+	const u8 G = *(DMEM + (0x101 ^ RDRAM_BYTE_XOR));
 	if (G != 0) {
 		doCommands(0xE50 + G);
 	}
@@ -1529,16 +1530,16 @@ void F5Naboo_DrawPolygons()
 		// Step 2
 		u32 GG = data.EE - data.DD;
 		const u16* idx16 = CAST_DMEM(const u16*, GG);
-		const u32 Idx1 = (idx16[0x09 ^ 1] + data.CC) >> 1;
-		const u32 Idx2 = (idx16[0x0A ^ 1] + data.CC) >> 1;
-		const u32 Idx3 = (idx16[0x0B ^ 1] + data.CC) >> 1;
-		const u32 Idx4 = (idx16[0x0E ^ 1] + data.CC) >> 1;
+		const u32 Idx1 = (idx16[0x09 ^ RDRAM_ELEM16_XOR] + data.CC) >> 1;
+		const u32 Idx2 = (idx16[0x0A ^ RDRAM_ELEM16_XOR] + data.CC) >> 1;
+		const u32 Idx3 = (idx16[0x0B ^ RDRAM_ELEM16_XOR] + data.CC) >> 1;
+		const u32 Idx4 = (idx16[0x0E ^ RDRAM_ELEM16_XOR] + data.CC) >> 1;
 
 		idx16 = CAST_DMEM(const u16*, 0xD58);
-		const u32 VtxAddr1 = idx16[Idx1 ^ 1];
-		const u32 VtxAddr2 = idx16[Idx2 ^ 1];
-		const u32 VtxAddr3 = idx16[Idx3 ^ 1];
-		const u32 VtxAddr4 = idx16[Idx4 ^ 1];
+		const u32 VtxAddr1 = idx16[Idx1 ^ RDRAM_ELEM16_XOR];
+		const u32 VtxAddr2 = idx16[Idx2 ^ RDRAM_ELEM16_XOR];
+		const u32 VtxAddr3 = idx16[Idx3 ^ RDRAM_ELEM16_XOR];
+		const u32 VtxAddr4 = idx16[Idx4 ^ RDRAM_ELEM16_XOR];
 
 		const u32 v1 = (VtxAddr1 - 0x600) / 40;
 		const u32 v2 = (VtxAddr2 - 0x600) / 40;
@@ -1563,39 +1564,39 @@ void F5Naboo_DrawPolygons()
 
 	auto Step3 = [&](u32 GG) {
 		const u16* idx16 = CAST_DMEM(const u16*, GG);
-		const u32 Idx1 = idx16[0x09 ^ 1] + data.CC;
-		const u32 Idx2 = idx16[0x0A ^ 1] + data.CC;
-		const u32 Idx3 = idx16[0x0B ^ 1] + data.CC;
+		const u32 Idx1 = idx16[0x09 ^ RDRAM_ELEM16_XOR] + data.CC;
+		const u32 Idx2 = idx16[0x0A ^ RDRAM_ELEM16_XOR] + data.CC;
+		const u32 Idx3 = idx16[0x0B ^ RDRAM_ELEM16_XOR] + data.CC;
 		const u32 idxs[3] = { Idx1, Idx2, Idx3 };
 		idx16 = CAST_DMEM(const u16*, 0xD58);
 		u32 vtxIdx[3];
 		u32 alphaSum = 0;
 		for (u32 i = 0; i < 3; ++i)
 		{
-			const u32 vtxAddr = idx16[(idxs[i]/2) ^ 1];
+			const u32 vtxAddr = idx16[(idxs[i]/2) ^ RDRAM_ELEM16_XOR];
 			vtxIdx[i] = (vtxAddr - 0x600) / 40;
 			SPVertex & vtx = drawer.getVertex(vtxIdx[i]);
 			u8* color = DMEM + 0x0B78 + idxs[i] * 2 + (data.HH & 0xFFF);
-			vtx.r = _FIXED2FLOATCOLOR(color[0x0 ^ 3], 8);
-			vtx.g = _FIXED2FLOATCOLOR(color[0x1 ^ 3], 8);
-			vtx.b = _FIXED2FLOATCOLOR(color[0x2 ^ 3], 8);
-			vtx.a = _FIXED2FLOATCOLOR(color[0x3 ^ 3], 8);
-			alphaSum += color[0x3 ^ 3];
+			vtx.r = _FIXED2FLOATCOLOR(color[0x0 ^ RDRAM_BYTE_XOR], 8);
+			vtx.g = _FIXED2FLOATCOLOR(color[0x1 ^ RDRAM_BYTE_XOR], 8);
+			vtx.b = _FIXED2FLOATCOLOR(color[0x2 ^ RDRAM_BYTE_XOR], 8);
+			vtx.a = _FIXED2FLOATCOLOR(color[0x3 ^ RDRAM_BYTE_XOR], 8);
+			alphaSum += color[0x3 ^ RDRAM_BYTE_XOR];
 		}
 		if (data.HH == 0) {
 			*CAST_DMEM(u32*, 0x100) = 0;
 			F5Naboo_PrepareAndDrawTriangle(vtxIdx, drawer);
 		} else {
 			if (alphaSum == 0) {
-				*(DMEM + (0x103 ^ 3)) = 0x00;
+				*(DMEM + (0x103 ^ RDRAM_BYTE_XOR)) = 0x00;
 				F5Naboo_PrepareAndDrawTriangle(vtxIdx, drawer);
 			} else {
 				if (data.HH > 0) {
-					*(DMEM + (0x103 ^ 3)) = 0x10;
+					*(DMEM + (0x103 ^ RDRAM_BYTE_XOR)) = 0x10;
 					F5Naboo_PrepareAndDrawTriangle(vtxIdx, drawer);
 				} else {
 					if (alphaSum != 0x02FD) { // 0xFF * 3
-						*(DMEM + (0x103 ^ 3)) = 0x00;
+						*(DMEM + (0x103 ^ RDRAM_BYTE_XOR)) = 0x00;
 						F5Naboo_PrepareAndDrawTriangle(vtxIdx, drawer);
 					} else {
 						u32 alphaSum2 = 0;
@@ -1603,16 +1604,16 @@ void F5Naboo_DrawPolygons()
 						for (u32 i = 0; i < 3; ++i) {
 							u32 offset = 0xB00 + idxs[i] * 2 + (data.HH & 0xFFF);
 							u8* color = DMEM + offset;
-							alphas[i] = color[0x3 ^ 3];
+							alphas[i] = color[0x3 ^ RDRAM_BYTE_XOR];
 							alphaSum2 += alphas[i];
 						}
 						if (alphaSum2 == 0) {
 							SPVertex & vtx = drawer.getVertex(vtxIdx[0]);
 							vtx.a = _FIXED2FLOATCOLOR(alphas[0], 8);
-							*(DMEM + (0x103 ^ 3)) = 0x20;
+							*(DMEM + (0x103 ^ RDRAM_BYTE_XOR)) = 0x20;
 							F5Naboo_PrepareAndDrawTriangle(vtxIdx, drawer);
 						} else {
-							*(DMEM + (0x103 ^ 3)) = 0x10;
+							*(DMEM + (0x103 ^ RDRAM_BYTE_XOR)) = 0x10;
 							for (u32 i = 0; i < 3; ++i) {
 								SPVertex & vtx = drawer.getVertex(vtxIdx[i]);
 								vtx.a = _FIXED2FLOATCOLOR(alphas[i], 8);
@@ -1683,9 +1684,15 @@ struct NabooVertexData {
 	u32 E;
 	u16 K, L, M, N, I, J;
 	union {
+#if defined(M64P_BIG_ENDIAN)
+		struct {
+			u8 r, g, b, a;
+		};
+#else
 		struct {
 			u8 a, b, g, r;
 		};
+#endif
 		u32 color;
 	} color1, color2;
 } vd1, vd2;
@@ -1696,7 +1703,7 @@ s32 multAndClip(s32 s, s32 t, s32 max)
 	const u32 sign1 = s & 0x80000000;
 	const u32 sign2 = t & 0x80000000;
 	s32 res = 0;
-	if ((sign1 ^ sign2) == 0) {
+	if ((sign1 ^ sign2) == 0) { // endian: keep, bit logic, not a memory swizzle
 		// both positive or both negative
 		res = static_cast<s32>(std::min(s64(max), (s64(s) * s64(t)) >> 32));
 	}
@@ -1805,8 +1812,8 @@ void F5Naboo_GenVertices0C()
 	const u32 _DD4 = *CAST_DMEM(const u32*, 0xDD4);
 	const u32 _DD6 = _SHIFTL(_SHIFTR(_DD4, 0, 16), 16, 16);
 	const u32 _DD8 = *CAST_DMEM(const u32*, 0xDD8);
-	const u8 RR = *(DMEM + (0x0FC ^ 3));
-	const u8 HH = *(DMEM + (0x0FD ^ 3));
+	const u8 RR = *(DMEM + (0x0FC ^ RDRAM_BYTE_XOR));
+	const u8 HH = *(DMEM + (0x0FD ^ RDRAM_BYTE_XOR));
 
 	auto PrepareVertexDataStep4_7 = [&](u32 _addr, NabooVertexData & _vd) {
 		const u32 factor = 0xFFFE - _vd.M - _vd.N;
@@ -1819,8 +1826,8 @@ void F5Naboo_GenVertices0C()
 		u32 U2 = *CAST_DMEM(const u32*, _addr + 0x78);
 		u8 u1 = ((U1 & 0xFF) + RR) & 0xFF;
 		u8 u2 = ((U2 & 0xFF) + HH) & 0xFF;
-		u32 u3 = u32(static_cast<s8>(*(DMEM + ((0x380 + u1) ^ 3))));
-		u32 u4 = u32(static_cast<s8>(*(DMEM + ((0x380 + u2) ^ 3))));
+		u32 u3 = u32(static_cast<s8>(*(DMEM + ((0x380 + u1) ^ RDRAM_BYTE_XOR))));
+		u32 u4 = u32(static_cast<s8>(*(DMEM + ((0x380 + u2) ^ RDRAM_BYTE_XOR))));
 		u32 L1 = _SHIFTL(_SHIFTR(_E28, 0, 16), 16, 16) | _SHIFTR(_E20, 0, 16);
 		u32 L2 = _SHIFTL(_SHIFTR(_DD8, 0, 16), 16, 16) | _SHIFTR(_DD0, 0, 16);
 		u16 u5 = (u3 * L1 + u4 * L2) >> 16;
@@ -1829,7 +1836,7 @@ void F5Naboo_GenVertices0C()
 		_vd.vtx.y = ((0x7FFF - _vd.J) * u7 + _vd.J * _SHIFTR(_E24, 0, 16)) >> 16;
 
 		// Step 6
-		u8 A1 = *(DMEM + ((0x4FF + u4)^3));
+		u8 A1 = *(DMEM + ((0x4FF + u4)^ RDRAM_BYTE_XOR));
 		u16 factor1 = 0xFF - A1;
 		u16 factor2 = 0xFF * A1;
 		u8 Va = (factor1 * _SHIFTR(U2, 24, 8) + factor2) >> 8;
@@ -1884,9 +1891,9 @@ void F5Naboo_GenVertices0C()
 
 	// Step 10
 	const u16* v0_data = CAST_DMEM(const u16*, 0x128);
-	const u16 X0 = v0_data[0x0 ^ 1];
-	const u16 Y0 = v0_data[0x1 ^ 1];
-	const u16 Z0 = v0_data[0x2 ^ 1];
+	const u16 X0 = v0_data[0x0 ^ RDRAM_ELEM16_XOR];
+	const u16 Y0 = v0_data[0x1 ^ RDRAM_ELEM16_XOR];
+	const u16 Z0 = v0_data[0x2 ^ RDRAM_ELEM16_XOR];
 	const bool needAdjustVertices = (X0 | Y0 | Z0) != 0;
 
 	auto processVertices = [&](u32 _param, u32 _dmemSrcAddr, u32 _dstOffset) {
@@ -1918,10 +1925,10 @@ void F5Naboo_GenVertices0C()
 	NabooData & data = getNabooData();
 	u8* params8 = RDRAM + RSP.PC[RSP.PCi];
 	u16* params16 = reinterpret_cast<u16*>(params8);
-	data.AA = params16[0x6 ^ 1];
-	data.BB = params16[0x7 ^ 1];
-	data.CC = params8[0x1 ^ 3];
-	data.TT = params8[0x5 ^ 3];
+	data.AA = params16[0x6 ^ RDRAM_ELEM16_XOR];
+	data.BB = params16[0x7 ^ RDRAM_ELEM16_XOR];
+	data.CC = params8[0x1 ^ RDRAM_BYTE_XOR];
+	data.TT = params8[0x5 ^ RDRAM_BYTE_XOR];
 	data.EE = dmemSrcAddr;
 	data.HH = _SHIFTR(*CAST_DMEM(const u32*, 0xDB8), 16, 16);
 	data.DD = 0;
@@ -2123,9 +2130,9 @@ void F5Naboo_GenVertices09()
 
 	// Step 9
 	const u16* v0_data = CAST_DMEM(const u16*, 0x128);
-	const u16 X0 = v0_data[0x0 ^ 1];
-	const u16 Y0 = v0_data[0x1 ^ 1];
-	const u16 Z0 = v0_data[0x2 ^ 1];
+	const u16 X0 = v0_data[0x0 ^ RDRAM_ELEM16_XOR];
+	const u16 Y0 = v0_data[0x1 ^ RDRAM_ELEM16_XOR];
+	const u16 Z0 = v0_data[0x2 ^ RDRAM_ELEM16_XOR];
 	const bool needAdjustVertices = (X0 | Y0 | Z0) != 0;
 
 	auto processVertices = [&](u32 _param, u32 _dmemSrcAddr, u32 _dstOffset) {
@@ -2157,10 +2164,10 @@ void F5Naboo_GenVertices09()
 	NabooData & data = getNabooData();
 	u8* params8 = RDRAM + RSP.PC[RSP.PCi];
 	u16* params16 = reinterpret_cast<u16*>(params8);
-	data.AA = params16[0x6 ^ 1];
-	data.BB = params16[0x7 ^ 1];
-	data.CC = params8[0x1 ^ 3];
-	data.TT = params8[0x5 ^ 3];
+	data.AA = params16[0x6 ^ RDRAM_ELEM16_XOR];
+	data.BB = params16[0x7 ^ RDRAM_ELEM16_XOR];
+	data.CC = params8[0x1 ^ RDRAM_BYTE_XOR];
+	data.TT = params8[0x5 ^ RDRAM_BYTE_XOR];
 	data.EE = dmemSrcAddr;
 	data.HH = _SHIFTR(*CAST_DMEM(const u32*, 0xDB8), 16, 16);
 	data.DD = 0;
@@ -2188,7 +2195,7 @@ void F5INDI_GeometryGen(u32 _w0, u32 _w1)
 		RSP.PC[RSP.PCi] += 16;
 		break;
 	case 0x0F: // Naboo
-		if (*(DMEM + (0x37E ^ 3)) == 0) {
+		if (*(DMEM + (0x37E ^ RDRAM_BYTE_XOR)) == 0) {
 			F5Naboo_CopyData00();
 			RSP.PC[RSP.PCi] += 56;
 		} else {
@@ -2213,7 +2220,7 @@ void F5INDI_GeometryGen(u32 _w0, u32 _w1)
 		RSP.PC[RSP.PCi] += 16;
 		break;
 	case 0x4F: // Naboo
-		*(DMEM + (0x37E ^ 3)) = 0;
+		*(DMEM + (0x37E ^ RDRAM_BYTE_XOR)) = 0;
 		break;
 	}
 }
@@ -2326,7 +2333,7 @@ void F5INDI_Texture(u32 w0, u32 w1)
 {
 	F3D_Texture(w0, w1);
 	*CAST_DMEM(u32*, 0x148) = w0;
-	const u32 V0 = (gSP.geometryMode ^ w0) & 2;
+	const u32 V0 = (gSP.geometryMode ^ w0) & 2; // endian: keep, bit logic, not a memory swizzle
 	gSP.geometryMode ^= V0;
 }
 

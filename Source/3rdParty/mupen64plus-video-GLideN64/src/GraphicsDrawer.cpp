@@ -1,4 +1,6 @@
 #include <algorithm>
+#include "endian_rdram.h"
+#include "endian_tmem.h"
 #include <string>
 #include <thread>
 #include <assert.h>
@@ -8,6 +10,12 @@
 #include "DisplayWindow.h"
 #include "SoftwareRender.h"
 #include "GraphicsDrawer.h"
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
+#include "wiiu_present.h"
 #include "Performance.h"
 #include "TextureFilterHandler.h"
 #include "PostProcessor.h"
@@ -246,6 +254,10 @@ void GraphicsDrawer::_updateViewport(const FrameBuffer* _pBuffer, const f32 scal
 	}
 	WIDTH = roundup(SCREEN_SIZE_DIM, scaleX);
 	HEIGHT = roundup(SCREEN_SIZE_DIM, scaleY);
+	WIIU_PROBE_VP(X, Y, WIDTH, HEIGHT, scaleX, scaleY, gSP.viewport.vscale, gSP.viewport.vtrans,
+	              pCurrentBuffer != nullptr && pCurrentBuffer->m_pTexture != nullptr ? pCurrentBuffer->m_pTexture->width : 0u,
+	              pCurrentBuffer != nullptr && pCurrentBuffer->m_pTexture != nullptr ? pCurrentBuffer->m_pTexture->height : 0u,
+	              pCurrentBuffer != nullptr ? static_cast<unsigned int>(static_cast<u32>(pCurrentBuffer->m_FBO)) : 0u);
 	gfxContext.setViewport(X, Y, WIDTH, HEIGHT);
 	gSP.changed |= CHANGED_VIEWPORT;
 }
@@ -1240,8 +1252,7 @@ bool texturedRectDepthBufferCopy(const GraphicsDrawer::TexturedRectParams & _par
 		const u32 ulx = static_cast<u32>(_params.ulx);
 		u16 * pSrc = reinterpret_cast<u16*>(TMEM) + _params.s/32;
 		u16 *pDst = reinterpret_cast<u16*>(RDRAM + gDP.colorImage.address);
-		for (u32 x = 0; x < width; ++x)
-			pDst[(ulx + x) ^ 1] = swapword(pSrc[x]);
+		tmem_copy_row_to_rdram16(pDst, ulx, pSrc, width);
 
 		return true;
 	}
@@ -1272,14 +1283,14 @@ bool texturedRectBGCopy(const GraphicsDrawer::TexturedRectParams & _params)
 	const u32 uly = static_cast<u32>(_params.uly);
 	const u32 lry = static_cast<u32>(flry);
 
-	u8 * texaddr = RDRAM + gDP.loadInfo[gSP.textureTile[0]->tmem].texAddress + tex_width*_params.t/32 + _params.s/32;
-	u8 * fbaddr = RDRAM + gDP.colorImage.address + static_cast<u32>(_params.ulx);
+	const u32 texaddr = gDP.loadInfo[gSP.textureTile[0]->tmem].texAddress + tex_width*_params.t/32 + _params.s/32;
+	const u32 fbaddr = gDP.colorImage.address + static_cast<u32>(_params.ulx);
 	//	LOG(LOG_VERBOSE, "memrect (%d, %d, %d, %d), ci_width: %d texaddr: 0x%08lx fbaddr: 0x%08lx\n", (u32)_params.ulx, uly, (u32)_params.lrx, lry, gDP.colorImage.width, gSP.textureTile[0]->imageAddress + tex_width*(u32)_params.ult + (u32)_params.uls, gDP.colorImage.address + (u32)_params.ulx);
 
 	for (u32 y = uly; y < lry; ++y) {
-		u8 *src = texaddr + (y - uly) * tex_width;
-		u8 *dst = fbaddr + y * gDP.colorImage.width;
-		memcpy(dst, src, width);
+		const u32 src = texaddr + (y - uly) * tex_width;
+		const u32 dst = fbaddr + y * gDP.colorImage.width;
+		rdram_copy_host_bytes(RDRAM, dst, src, width);
 	}
 	frameBufferList().removeBuffer(gDP.colorImage.address);
 	return true;
@@ -1322,7 +1333,7 @@ bool texturedRectPaletteMod(const GraphicsDrawer::TexturedRectParams & _params)
 	u16 * src = reinterpret_cast<u16*>(&TMEM[256]);
 	u16 * dst = reinterpret_cast<u16*>(RDRAM + gDP.colorImage.address);
 	for (u32 i = 0; i < 16; ++i)
-		dst[i ^ 1] = (src[i << 2] & 0x100) ? prim16 : env16;
+		dst[i ^ RDRAM_ELEM16_XOR] = (le16_to_host(src[i << 2]) & 0x100) ? prim16 : env16;
 	return true;
 }
 
@@ -1901,6 +1912,7 @@ void GraphicsDrawer::copyTexturedRect(const CopyRectParams & _params)
 	rectParams.vertices = m_rect;
 	rectParams.combiner = _params.combiner;
 	_params.combiner->activate();
+	WIIU_PROBE_COPY_PROGRAM(m_rect[0].x, m_rect[0].y, m_rect[0].s0, m_rect[0].t0, m_rect[3].x, m_rect[3].y, m_rect[3].s1, m_rect[3].t1);
 	gfxContext.enable(enable::SCISSOR_TEST, false);
 	gfxContext.drawRects(rectParams);
 	gfxContext.enable(enable::SCISSOR_TEST, true);
@@ -1931,12 +1943,42 @@ void GraphicsDrawer::blitOrCopyTexturedRect(const BlitOrCopyRectParams & _params
 		std::swap(blitParams.dstY0, blitParams.dstY1);
 	}
 
+#ifdef __WIIU__
+	/* RMG Wii U: gx2gl's glBlitFramebuffer into the default framebuffer reports no error but writes nothing (run 16c:
+	 * the default framebuffer stays zero after the blit), so present blits always take the textured rect copy. */
+	if (_params.drawBuffer != ObjectHandle::defaultFramebuffer)
+#endif
 	if (gfxContext.blitFramebuffers(blitParams))
 		return;
+	WIIU_PROBE_COLOURS(gDP.fillColor.color, &gDP.blendColor.r, &gDP.envColor.r, &gDP.primColor.r);
 
+	WIIU_PROBE_COPY_FALLBACK(static_cast<unsigned int>(_params.drawBuffer));
+#ifdef __WIIU__
+	/* RMG Wii U: the present copy samples the FBO texture with explicit LINEAR/CLAMP_TO_EDGE sampler state. The previous
+	 * binding and sampler state are restored after the copy, because the game draws sample the same texture. */
+	const wiiu_present::SamplerState presentSampler = wiiu_present::beginSampler(
+		_params.tex[0] != nullptr ? static_cast<unsigned int>(static_cast<u32>(_params.tex[0]->name)) : 0u);
+#endif
+	WIIU_PROBE_PRESENT(static_cast<unsigned int>(_params.readBuffer),
+	                   _params.tex[0] != nullptr ? static_cast<unsigned int>(static_cast<u32>(_params.tex[0]->name)) : 0u,
+	                   _params.srcX0, _params.srcY0, _params.srcX1, _params.srcY1);
+	WIIU_PROBE_PRESENT_BEFORE(static_cast<unsigned int>(_params.readBuffer));
 	gfxContext.bindFramebuffer(bufferTarget::READ_FRAMEBUFFER, _params.readBuffer);
 	gfxContext.bindFramebuffer(bufferTarget::DRAW_FRAMEBUFFER, _params.drawBuffer);
 	copyTexturedRect(_params);
+	WIIU_PROBE_PRESENT_AFTER(_params.tex[0] != nullptr ? static_cast<unsigned int>(static_cast<u32>(_params.tex[0]->name)) : 0u,
+	                         static_cast<unsigned int>(_params.drawBuffer), static_cast<int>(_params.dstWidth), static_cast<int>(_params.dstHeight));
+#ifdef __WIIU__
+	WIIU_PROBE_COPY_DST(_params.dstX0, _params.dstY0, _params.dstX1, _params.dstY1,
+	                    static_cast<int>(_params.dstWidth), static_cast<int>(_params.dstHeight));
+#endif
+#ifdef __WIIU__
+	WIIU_PROBE_RAW(_params.tex[0] != nullptr ? static_cast<unsigned int>(static_cast<u32>(_params.tex[0]->name)) : 0u,
+	               static_cast<unsigned int>(_params.dstHeight));
+#endif
+#ifdef __WIIU__
+	wiiu_present::endSampler(presentSampler);
+#endif
 }
 
 void GraphicsDrawer::_initStates()

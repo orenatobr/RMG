@@ -1,3 +1,11 @@
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
+#ifdef __WIIU__
+#include <coreinit/debug.h>
+#endif
 #include <assert.h>
 #include <Graphics/Parameters.h>
 #include "opengl_GLInfo.h"
@@ -218,14 +226,59 @@ public:
 
 		m_enableScissor->enable(false);
 
+#if defined(RMG_WIIU_PROBES)
+		WIIU_PROBE_BLIT_BEFORE(static_cast<unsigned int>(_params.readBuffer), static_cast<unsigned int>(_params.drawBuffer),
+			_params.srcX0, _params.srcY0, _params.srcX1, _params.srcY1,
+			_params.dstX0, _params.dstY0, _params.dstX1, _params.dstY1,
+			static_cast<unsigned int>(_params.mask), static_cast<unsigned int>(_params.filter));
+#endif
+		GLenum blitFilter = GLenum(_params.filter);
+#ifdef __WIIU__
+		/* RMG Wii U: gx2gl rejects a LINEAR colour blit with some surfaces (INVALID_OPERATION). A blit with equal
+		 * source and destination sizes has no scaling, so NEAREST gives the same pixels. Sizes are compared as
+		 * lengths: a flipped rect (y1 < y0) has a negative signed size. */
+		const auto rectLength = [](s32 a, s32 b) { return a > b ? a - b : b - a; };
+		if (_params.mask == graphics::blitMask::COLOR_BUFFER &&
+			rectLength(_params.srcX0, _params.srcX1) == rectLength(_params.dstX0, _params.dstX1) &&
+			rectLength(_params.srcY0, _params.srcY1) == rectLength(_params.dstY0, _params.dstY1))
+			blitFilter = GLenum(graphics::textureParameters::FILTER_NEAREST);
+#endif
+#if defined(RMG_WIIU_PROBES)
+		WIIU_PROBE_BLIT_DRAIN();
+#elif defined(__WIIU__)
+		/* Drain stale errors first (probe readbacks, earlier draws) so the check below only sees this blit. Capped so a
+		 * driver that keeps returning an error cannot spin here. */
+		for (int drained = 0; drained < 16 && glGetError() != GL_NO_ERROR; ++drained) {}
+#endif
 		glBlitFramebuffer(
 			adrenoCoordFix + _params.srcX0, _params.srcY0, _params.srcX1, _params.srcY1,
 			adrenoCoordFix + _params.dstX0, _params.dstY0, _params.dstX1, _params.dstY1,
-			GLbitfield(_params.mask), GLenum(_params.filter)
+			GLbitfield(_params.mask), blitFilter
 		);
+#if defined(RMG_WIIU_PROBES)
+		const GLenum blitError = static_cast<GLenum>(WIIU_PROBE_BLIT_AFTER(static_cast<unsigned int>(_params.readBuffer),
+			static_cast<unsigned int>(_params.drawBuffer), _params.dstX0, _params.dstY0, _params.dstX1, _params.dstY1));
+#elif defined(__WIIU__)
+		const GLenum blitError = glGetError();
+#endif
 		m_enableScissor->enable(true);
 
+#ifdef __WIIU__
+		/* RMG Wii U: Utils::isGLError only checks the flag under GL_DEBUG, which the Wii U build does not define, so
+		 * a rejected blit used to report success and the textured-rect fallback never ran. */
+		/* Only colour blits report failure: the caller (blitOrCopyTexturedRect) then copies with a textured rect. */
+		if (_params.mask == graphics::blitMask::COLOR_BUFFER)
+			return blitError == GL_NO_ERROR;
+		/* Depth and stencil blits keep the old result (no fallback exists for them), but a rejection is logged.
+		 * Returning true after logging is deliberate: no textured-rect copy exists for a depth or stencil copy, so
+		 * reporting false would only mislead the caller into a colour fallback. */
+		static unsigned int s_depthBlitFailures = 0;
+		if (blitError != GL_NO_ERROR && s_depthBlitFailures++ < 5)
+			OSReport("[gliden64] depth blit failed 0x%x\n", static_cast<unsigned int>(blitError));
+		return true;
+#else
 		return !Utils::isGLError();
+#endif
 	}
 
 private:
@@ -364,7 +417,14 @@ struct FramebufferTextureFormatsOpenGL : public graphics::FramebufferTextureForm
 		monochromeType = GL_UNSIGNED_BYTE;
 		monochromeFormatBytes = 1;
 
+#ifdef __WIIU__
+		/* RMG Wii U: gx2gl only accepts GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_DEPTH_STENCIL and
+		 * GL_DEPTH24_STENCIL8 as depth-renderable (gl_framebuffer.cpp is_depth_internal_format). A 24 bit depth
+		 * texture makes the depth attachment INCOMPLETE_ATTACHMENT, so draws into the FBO fail. */
+		depthInternalFormat = GL_DEPTH_COMPONENT32F;
+#else
 		depthInternalFormat = GL_DEPTH_COMPONENT24;
+#endif
 		depthFormat = GL_DEPTH_COMPONENT;
 		depthType = GL_FLOAT;
 		depthFormatBytes = 4;

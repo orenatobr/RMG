@@ -6,6 +6,20 @@
 
 #ifdef OS_WINDOWS
 #define DLSYM(a, b) GetProcAddress(a, b)
+#elif defined(__WIIU__)
+/* RMG Wii U port: plugins are static, the core handle is a {name, address} table (see osal_dynamiclib_static.c).
+ * Every name that does not resolve is logged once, so a missing core export shows up in the Cemu log. */
+#include <coreinit/debug.h>
+#include "m64p_types.h"
+extern "C" m64p_function osal_dynlib_getproc(m64p_dynlib_handle LibHandle, const char *pccProcedureName);
+static inline void *wiiu_checked_dlsym(m64p_dynlib_handle handle, const char *name)
+{
+	m64p_function addr = osal_dynlib_getproc(handle, name);
+	if (addr == nullptr)
+		OSReport("[gliden64] unresolved core symbol: %s\n", name);
+	return reinterpret_cast<void *>(addr);
+}
+#define DLSYM(a, b) wiiu_checked_dlsym(a, b)
 #else
 #include <dlfcn.h>
 #define DLSYM(a, b) dlsym(a, b)

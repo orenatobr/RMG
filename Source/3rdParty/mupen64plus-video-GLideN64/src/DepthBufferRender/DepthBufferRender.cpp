@@ -15,6 +15,7 @@
 //****************************************************************
 
 #include <algorithm>
+#include "../endian_rdram.h"
 #include "N64.h"
 #include "gDP.h"
 #include "FrameBuffer.h"
@@ -231,7 +232,7 @@ void Rasterize(vertexi * vtx, int vertices, int dzdx)
 				if (trueZ < 0)
 					trueZ = 0;
 				u16 encodedZ = zLUT[trueZ];
-				int idx = (shift + x) ^ 1;
+				int idx = (shift + x) ^ RDRAM_ELEM16_XOR;
 				if (encodedZ < destptr[idx])
 					destptr[idx] = encodedZ;
 				z = isumm(z, dzdx);

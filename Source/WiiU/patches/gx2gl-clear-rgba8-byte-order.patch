@@ -1,0 +1,39 @@
+# RMG Wii U: the CPU clear of an RGBA8 surface writes the four bytes in memory order (R, G, B, A).
+# Before, the packed word was byte swapped on a big endian host and the channels came out as A, B, G, R.
+--- a/src/state/gl_state.cpp	2026-12-02 15:53:50
++++ b/src/state/gl_state.cpp	2026-12-02 15:53:50
+@@ -462,28 +462,12 @@
+                                     const uint8_t clear[4]) {
+   uint8_t *dst = (uint8_t *)surface->image +
+                  (((size_t)y * (size_t)surface->pitch) + (size_t)x) * 4u;
+-  uint32_t packed;
+-  uint32_t native;
+-  uint8_t old[4];
+-
+-  memcpy(&packed, dst, sizeof(packed));
+-  native = GPU_TO_CPU_32(packed);
+-  old[0] = (uint8_t)(native >> 24);
+-  old[1] = (uint8_t)(native >> 16);
+-  old[2] = (uint8_t)(native >> 8);
+-  old[3] = (uint8_t)native;
+-
+-  if (g_gl_context->color_mask[0]) old[0] = clear[0];
+-  if (g_gl_context->color_mask[1]) old[1] = clear[1];
+-  if (g_gl_context->color_mask[2]) old[2] = clear[2];
+-  if (g_gl_context->color_mask[3]) old[3] = clear[3];
+-
+-  native = ((uint32_t)old[0] << 24) |
+-           ((uint32_t)old[1] << 16) |
+-           ((uint32_t)old[2] << 8) |
+-           (uint32_t)old[3];
+-  packed = CPU_TO_GPU_32(native);
+-  memcpy(dst, &packed, sizeof(packed));
++  /* RMG Wii U: the surface stores R, G, B, A as four bytes in memory. The former packed word with a byte swap wrote
++   * A, B, G, R on a big endian host, so clears showed the channels permuted. Write the bytes in memory order. */
++  if (g_gl_context->color_mask[0]) dst[0] = clear[0];
++  if (g_gl_context->color_mask[1]) dst[1] = clear[1];
++  if (g_gl_context->color_mask[2]) dst[2] = clear[2];
++  if (g_gl_context->color_mask[3]) dst[3] = clear[3];
+ }
+ 
+ static bool get_color_buffer_cpu_view(const GX2ColorBuffer *color_buffer,

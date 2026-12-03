@@ -1,0 +1,65 @@
+# RMG Wii U: flush the zeroed surface storage (CPU writes), and emit the GX2 scissor as viewport AND scissor AND target.
+# Marker: RMG Wii U: the zeroing above is a CPU write; RMG Wii U: GL clips draws to the viewport.
+--- a/src/state/gl_state.cpp
++++ b/src/state/gl_state.cpp
+@@ -1158,6 +1158,15 @@
+ static void emit_scissor_state(void) {
+   GLRect target = draw_target_rect();
+   GLRect scissor = target;
++  GLRect viewport;
++
++  /* RMG Wii U: GL clips draws to the viewport. The GX2 viewport does not clip (guard band), so the scissor is always
++   * emitted as viewport AND GL scissor (when enabled) AND target. */
++  viewport.x = g_gl_context->viewport.x;
++  viewport.y = g_gl_context->viewport.y;
++  viewport.width = g_gl_context->viewport.width;
++  viewport.height = g_gl_context->viewport.height;
++  scissor = intersect_rect(scissor, viewport);
+ 
+   if (g_gl_context->scissor_test_enabled) {
+     GLRect requested;
+@@ -1165,7 +1174,7 @@
+     requested.y = g_gl_context->scissor.y;
+     requested.width = g_gl_context->scissor.width;
+     requested.height = g_gl_context->scissor.height;
+-    scissor = intersect_rect(target, requested);
++    scissor = intersect_rect(scissor, requested);
+   }
+ 
+   GX2SetScissor((uint32_t)scissor.x,
+@@ -1269,7 +1278,7 @@
+   if (dirty & (GL_DIRTY_VIEWPORT | GL_DIRTY_FRAMEBUFFER)) {
+     emit_viewport_state();
+   }
+-  if (dirty & (GL_DIRTY_SCISSOR | GL_DIRTY_FRAMEBUFFER)) {
++  if (dirty & (GL_DIRTY_SCISSOR | GL_DIRTY_VIEWPORT | GL_DIRTY_FRAMEBUFFER)) {
+     emit_scissor_state();
+   }
+   if (dirty & (GL_DIRTY_BLEND | GL_DIRTY_LOGIC_OP)) {
+--- a/src/core/gl_framebuffer.cpp
++++ b/src/core/gl_framebuffer.cpp
+@@ -471,6 +471,12 @@
+         memset(surface->image, 0, surface->imageSize);
+     if (surface->mipmaps && surface->mipmapSize)
+         memset(surface->mipmaps, 0, surface->mipmapSize);
++    /* RMG Wii U: the zeroing above is a CPU write. Flush it to memory and invalidate the GPU view, or the GPU reads
++     * the stale contents of the new storage (a fresh target then shows garbage instead of zero). */
++    if (surface->image && surface->imageSize) {
++        DCFlushRange(surface->image, surface->imageSize);
++        GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, surface->image, surface->imageSize);
++    }
+ 
+     if (!init_color_buffer_from_surface_view(&target->color_buffer, surface,
+                                              0, slice, 1)) {
+@@ -1671,6 +1677,11 @@
+         memset(new_surface.image, 0, new_surface.imageSize);
+     if (new_surface.mipmaps && new_surface.mipmapSize)
+         memset(new_surface.mipmaps, 0, new_surface.mipmapSize);
++    /* RMG Wii U: flush the zeroing (see the note on the other allocation above). */
++    if (new_surface.image && new_surface.imageSize) {
++        DCFlushRange(new_surface.image, new_surface.imageSize);
++        GX2Invalidate(GX2_INVALIDATE_MODE_CPU_TEXTURE, new_surface.image, new_surface.imageSize);
++    }
+     if (is_depth) init_depth_buffer_from_surface(&new_depth_buffer, &new_surface);
+     else if (!init_color_buffer_from_surface(&new_color_buffer, &new_surface)) {
+         free_surface_storage(&new_surface);

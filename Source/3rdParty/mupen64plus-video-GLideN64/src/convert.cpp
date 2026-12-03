@@ -1,4 +1,5 @@
 #include "convert.h"
+#include "endian_rdram.h"
 
 const volatile unsigned char Five2Eight[32] =
 {
@@ -101,6 +102,12 @@ const volatile unsigned char One2Eight[2] =
 
 void UnswapCopyWrap(const u8 *src, u32 srcIdx, u8 *dest, u32 destIdx, u32 destMask, u32 numBytes)
 {
+#if RDRAM_IS_BIG_ENDIAN
+	// Both hosts copy the same N64 byte image (logical byte srcIdx + i at src[(srcIdx + i) ^ RDRAM_BYTE_XOR]).
+	// Typed TMEM reads of this image go through le16_to_host() (see endian_rdram.h, TMEM invariant).
+	for (u32 i = 0; i < numBytes; i++)
+		dest[(destIdx + i) & destMask] = src[(srcIdx + i) ^ RDRAM_BYTE_XOR];
+#else
 	// copy leading bytes
 	u32 leadingBytes = srcIdx & 3;
 	if (leadingBytes != 0) {
@@ -109,7 +116,7 @@ void UnswapCopyWrap(const u8 *src, u32 srcIdx, u8 *dest, u32 destIdx, u32 destMa
 			leadingBytes = numBytes;
 		numBytes -= leadingBytes;
 
-		srcIdx ^= 3;
+		srcIdx ^= RDRAM_BYTE_XOR;
 		for (u32 i = 0; i < leadingBytes; i++) {
 			dest[destIdx&destMask] = src[srcIdx];
 			++destIdx;
@@ -131,13 +138,14 @@ void UnswapCopyWrap(const u8 *src, u32 srcIdx, u8 *dest, u32 destIdx, u32 destMa
 	// copy trailing bytes
 	int trailingBytes = numBytes & 3;
 	if (trailingBytes) {
-		srcIdx ^= 3;
+		srcIdx ^= RDRAM_BYTE_XOR;
 		for (int i = 0; i < trailingBytes; i++) {
 			dest[destIdx&destMask] = src[srcIdx];
 			++destIdx;
 			--srcIdx;
 		}
 	}
+#endif // RDRAM_IS_BIG_ENDIAN
 }
 
 void DWordInterleaveWrap(u32 *src, u32 srcIdx, u32 srcMask, u32 numQWords)

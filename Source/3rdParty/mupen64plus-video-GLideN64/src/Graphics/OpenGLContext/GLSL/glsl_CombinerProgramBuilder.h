@@ -14,6 +14,13 @@ namespace opengl {
 	class CachedUseProgram;
 }
 
+#ifdef __WIIU__
+// RMG Wii U: vertex shader source text by shader object (see glsl_CombinerProgramBuilder.cpp).
+void wiiuRegisterVertexSource(GLuint _shader, GLenum _type, const std::string & _text);
+void wiiuForgetShader(GLuint _shader);
+const std::string * wiiuVertexSource(GLuint _shader);
+#endif
+
 namespace glsl {
 	class CombinerInputs;
 }
@@ -76,8 +83,14 @@ public:
 
 	virtual bool isObsolete() const = 0;
 
+#ifdef __WIIU__
+	// Wii U: single threaded renderer, and wut/elf2rpl has no TLS relocations.
+	static u32 s_cycleType;
+	static TextureConvert s_textureConvert;
+#else
 	static thread_local u32 s_cycleType;
 	static thread_local TextureConvert s_textureConvert;
+#endif
 
 protected:
 	virtual const ShaderPart * getVertexShaderTexturedRect() const = 0;

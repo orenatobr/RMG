@@ -4,6 +4,7 @@
  */
 
 #include <assert.h>
+#include "../endian_rdram.h"
 #include <string.h>
 #include <array>
 #include <algorithm>
@@ -307,10 +308,10 @@ void TriGen0000_PrepareVtxData(const u32 * _params, std::vector<u16> & _data)
 	u32 dataIdx = 0;
 
 	for (u32 i = 0; i < 25; ++i) {
-		const s8 val = rdram_data8[idx8^3];
+		const s8 val = rdram_data8[idx8^ RDRAM_BYTE_XOR];
 		++idx8;
 		u16 res = _SHIFTL(val, 4, 8) | (val < 0 ? 0xF000 : 0);
-		_data[dataIdx^1] = res;
+		_data[dataIdx^ RDRAM_ELEM16_XOR] = res;
 		++dataIdx;
 	}
 }
@@ -329,10 +330,10 @@ void TriGen0001_PrepareVtxData(const u32 * _params, std::vector<u16> & _data)
 
 	do {
 		for (u32 i = 0; i < 3; ++i) {
-			const s8 val = rdram_data8[idx8^3];
+			const s8 val = rdram_data8[idx8^ RDRAM_BYTE_XOR];
 			idx8 += 2;
 			u16 res = _SHIFTL(val, 4, 8) | (val < 0 ? 0xF000 : 0);
-			_data[dataIdx^1] = res;
+			_data[dataIdx^ RDRAM_ELEM16_XOR] = res;
 			++dataIdx;
 		}
 		idx8 += 4;
@@ -706,14 +707,16 @@ void TriGen0001_ponderation5(const u32 * _params, std::vector<u16> & _vtxData, s
 }
 
 struct Vector2 {
-	union {
+	// Four 16 bit lanes. Words are packed explicitly (lane 2i in the low half, lane 2i+1 in the high half), which is
+	// the little endian layout the microcode was written for, on both hosts (a union would depend on host order).
+	struct Lanes {
 		u16 vec16[4];
-		u32 vec32[2];
-		u64 qw;
+		u32 vec32(u32 i) const { return static_cast<u32>(vec16[2 * i]) | (static_cast<u32>(vec16[2 * i + 1]) << 16); }
 	} data;
 
 	Vector2() {
-		data.qw = 0;
+		for (u32 i = 0; i < 4; ++i)
+			data.vec16[i] = 0;
 	}
 
 	Vector2 ADD(const Vector2 & _v) const {
@@ -742,23 +745,23 @@ void TriGen02_BuildVtxData(const u32 * _params, u32 * _output)
 	v3.VAL(3, V0);
 	v1.VAL(0, _SHIFTR(_params[1], 16, 16));
 	v1 = v1.ADD(v0);
-	_output[0] = v1.data.vec32[0];
-	_output[1] = v1.data.vec32[1];
+	_output[0] = v1.data.vec32(0);
+	_output[1] = v1.data.vec32(1);
 	v1 = v2;
 	v1.VAL(0, _SHIFTR(_params[1], 0, 16));
 	v1 = v1.ADD(v0);
-	_output[2] = v1.data.vec32[0];
-	_output[3] = v1.data.vec32[1];
+	_output[2] = v1.data.vec32(0);
+	_output[3] = v1.data.vec32(1);
 	v1 = v3;
 	v1.VAL(0, _SHIFTR(_params[2], 16, 16));
 	v1 = v1.ADD(v0);
-	_output[4] = v1.data.vec32[0];
-	_output[5] = v1.data.vec32[1];
+	_output[4] = v1.data.vec32(0);
+	_output[5] = v1.data.vec32(1);
 	v1 = v2.ADD(v3);
 	v1.VAL(0, _SHIFTR(_params[2], 0, 16));
 	v1 = v1.ADD(v0);
-	_output[6] = v1.data.vec32[0];
-	_output[7] = v1.data.vec32[1];
+	_output[6] = v1.data.vec32(0);
+	_output[7] = v1.data.vec32(1);
 }
 
 static
@@ -780,10 +783,10 @@ void TriGen00_BuildVtxData(const u32 * _params, u32 _step, const std::vector<u16
 	const u32 bound = _step * (_step - 1) + 1;
 	for (u32 startDataIdx = 0; startDataIdx < _step; ++startDataIdx) {
 		for (u32 idx = 0; idx < bound; idx += _step) {
-			v1.VAL(0, _input[(startDataIdx + idx) ^ 1]);
+			v1.VAL(0, _input[(startDataIdx + idx) ^ RDRAM_ELEM16_XOR]);
 			Vector2 v4 = v1.ADD(v0);
-			_output.push_back(v4.data.vec32[0]);
-			_output.push_back(v4.data.vec32[1]);
+			_output.push_back(v4.data.vec32(0));
+			_output.push_back(v4.data.vec32(1));
 			v1 = v1.ADD(v3);
 		}
 		v1 = v1.ADD(v2);
@@ -808,17 +811,15 @@ static
 void TriGen00_BuildTextureCoords(u32 _step, const u32 * _params, std::vector<u32> & _texCoords)
 {
 	const u16 tex = _SHIFTR(_params[7], 0, 16);
-	union {
-		u16 w[2];
-		u32 dw;
-	} texCoord;
+	// Packed texture coordinate: low halfword = tex * (_step - 1), high halfword = tex * i (the little endian layout
+	// of the original union, written out so that it does not depend on the host byte order).
+	u32 dw = 0;
 	u32 texIdx = 0;
 	for (u32 i = 0; i < _step; ++i) {
-		texCoord.w[0] = tex * (_step - 1);
-		texCoord.w[1] = tex * i;
+		dw = static_cast<u32>(static_cast<u16>(tex * (_step - 1))) | (static_cast<u32>(static_cast<u16>(tex * i)) << 16);
 		for (u32 j = 0; j < _step; ++j) {
-			_texCoords[texIdx++] = texCoord.dw;
-			texCoord.dw -= tex;
+			_texCoords[texIdx++] = dw;
+			dw -= tex;
 		}
 	}
 }

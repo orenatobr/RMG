@@ -1,3 +1,43 @@
+# RMG for Wii U (Aroma)
+
+This repository is a fork of [Rosalie's Mupen GUI (RMG)](https://github.com/Rosalie241/RMG) by Rosalie241.
+It adds a port of RMG, using the GLideN64 video plugin, to the Nintendo Wii U running the
+[Aroma](https://aroma.foryour.cafe/) homebrew environment.
+
+All credit for RMG, mupen64plus and GLideN64 goes to their original authors. The upstream project lives at
+https://github.com/Rosalie241/RMG and this fork tracks it through the `upstream` remote.
+The default branch of this fork is `main` (upstream uses `master`).
+
+The Wii U front-end takes its layout inspiration from
+[snes9xgx](https://github.com/dborth/snes9xgx) by dborth, with a Nintendo 64 visual theme.
+
+## Wii U port status
+
+The port is under development. See the [Wii U port notes](Source/WiiU/README.md) for the current state,
+build instructions and known limitations.
+
+Known limitations in short: the port runs the interpreter only (no dynarec), the threaded video path is off, the
+uniform declaration order is a workaround for a gx2gl uniform-block issue, `glTexStorage2D` crashes under Cemu, and the
+Wii U depth-write default is pending device verification. Developer probes are opt-in (`RMG_WIIU_PROBES`).
+
+Verification status: the UI screens, the boot of the games, the endian conversions (369 golden cases) and the shader
+interface and uniform ordering host tests are verified. A recognisable game picture has not yet been observed under
+Cemu with the uniform ordering workaround, and performance on a real console is unverified (interpreter only).
+Treat the builds as a development preview.
+
+## Releases
+
+Each release publishes two artifacts built from `main`:
+
+* `RMG-WiiU.wuhb`: Aroma bundle, run it from the Aroma menu
+* `RMG-WiiU.rpx`: raw executable
+
+## Upstream README
+
+The text below is the unmodified upstream README.
+
+---
+
 # Rosalie's Mupen GUI
 
 Rosalie's Mupen GUI is a free and open-source mupen64plus front-end written in C++.

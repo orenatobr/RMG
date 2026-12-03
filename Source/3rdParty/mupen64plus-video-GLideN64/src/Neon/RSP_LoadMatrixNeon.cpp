@@ -46,7 +46,7 @@ bool RSP_LoadMatrix( f32 mtx[4][4], u32 address )
     _fraction_u16.val[2] = vld1_u16(n64Mat.fraction[2]);
     _fraction_u16.val[3] = vld1_u16(n64Mat.fraction[3]);
 
-    // Reverse 16bit values --> j^1
+    // Reverse 16bit values --> j^1 // endian: keep, ARM NEON path, not built for Wii U (little endian only)
     _integer_s16.val[0] = vrev32_s16 (_integer_s16.val[0]);                 // 0 1 2 3 --> 1 0 3 2
     _integer_s16.val[1] = vrev32_s16 (_integer_s16.val[1]);                 // 0 1 2 3 --> 1 0 3 2 
     _integer_s16.val[2] = vrev32_s16 (_integer_s16.val[2]);                 // 0 1 2 3 --> 1 0 3 2

@@ -1,4 +1,5 @@
 #include <assert.h>
+#include "../endian_rdram.h"
 #include <math.h>
 #include <algorithm>
 #include "N64.h"
@@ -132,8 +133,8 @@ void StoreMatrix( f32 mtx[4][4], u32 address )
 	for (u32 i = 0; i < 4; i++) {
 		for (u32 j = 0; j < 4; j++) {
 			const auto element = GetIntMatrixElement(mtx[i][j]);
-			n64Mat->fraction[i][j^1] = element.second;
-			n64Mat->integer[i][j^1] = element.first;
+			n64Mat->fraction[i][j^ RDRAM_ELEM16_XOR] = element.second;
+			n64Mat->integer[i][j^ RDRAM_ELEM16_XOR] = element.first;
 		}
 	}
 }
@@ -185,14 +186,14 @@ void ZSortBOSS_MoveMem( u32 _w0, u32 _w1 )
 	if((_w0 & 0xfff) == 0x0) {
 		u32 a = addr >> 1;
 
-		const f32 scale_x = _FIXED2FLOAT( ((s16*)RDRAM)[(a+0)^1], 2 );
-		const f32 scale_y = _FIXED2FLOAT( ((s16*)RDRAM)[(a+1)^1], 2 );
-		const f32 scale_z = _FIXED2FLOAT( ((s16*)RDRAM)[(a+2)^1], 10 );
-		const s16 fm = ((s16*)RDRAM)[(a+3)^1];
-		const f32 trans_x = _FIXED2FLOAT( ((s16*)RDRAM)[(a+4)^1], 2 );
-		const f32 trans_y = _FIXED2FLOAT( ((s16*)RDRAM)[(a+5)^1], 2 );
-		const f32 trans_z = _FIXED2FLOAT( ((s16*)RDRAM)[(a+6)^1], 10 );
-		const s16 fo = ((s16*)RDRAM)[(a+7)^1];
+		const f32 scale_x = _FIXED2FLOAT( ((s16*)RDRAM)[(a+0)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 scale_y = _FIXED2FLOAT( ((s16*)RDRAM)[(a+1)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 scale_z = _FIXED2FLOAT( ((s16*)RDRAM)[(a+2)^ RDRAM_ELEM16_XOR], 10 );
+		const s16 fm = ((s16*)RDRAM)[(a+3)^ RDRAM_ELEM16_XOR];
+		const f32 trans_x = _FIXED2FLOAT( ((s16*)RDRAM)[(a+4)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 trans_y = _FIXED2FLOAT( ((s16*)RDRAM)[(a+5)^ RDRAM_ELEM16_XOR], 2 );
+		const f32 trans_z = _FIXED2FLOAT( ((s16*)RDRAM)[(a+6)^ RDRAM_ELEM16_XOR], 10 );
+		const s16 fo = ((s16*)RDRAM)[(a+7)^ RDRAM_ELEM16_XOR];
 		gSPFogFactor(fm, fo);
 
 		gSP.viewport.vscale[0] = scale_x;
@@ -329,9 +330,9 @@ void ZSortBOSS_MultMPMTX( u32 _w0, u32 _w1 )
 	memset(&v, 0, sizeof(zSortVDest));
 
 	for(int i = 0; i < num; ++i) {
-		s16 sx = saddr[(idx++)^1];
-		s16 sy = saddr[(idx++)^1];
-		s16 sz = saddr[(idx++)^1];
+		s16 sx = saddr[(idx++)^ RDRAM_ELEM16_XOR];
+		s16 sy = saddr[(idx++)^ RDRAM_ELEM16_XOR];
+		s16 sz = saddr[(idx++)^ RDRAM_ELEM16_XOR];
 		f32 x = sx*gSP.matrix.combined[0][0] + sy*gSP.matrix.combined[1][0] + sz*gSP.matrix.combined[2][0] + gSP.matrix.combined[3][0];
 		f32 y = sx*gSP.matrix.combined[0][1] + sy*gSP.matrix.combined[1][1] + sz*gSP.matrix.combined[2][1] + gSP.matrix.combined[3][1];
 		f32 z = sx*gSP.matrix.combined[0][2] + sy*gSP.matrix.combined[1][2] + sz*gSP.matrix.combined[2][2] + gSP.matrix.combined[3][2];
@@ -396,23 +397,23 @@ void ZSortBOSS_DrawObject(u8 * _addr, u32 _type)
 
 	for(u32 i = 0; i < vnum; ++i) {
 		SPVertex & vtx = pVtx[i];
-		vtx.x = _FIXED2FLOAT(((s16*)_addr)[0 ^ 1], 2);
-		vtx.y = _FIXED2FLOAT(((s16*)_addr)[1 ^ 1], 2);
+		vtx.x = _FIXED2FLOAT(((s16*)_addr)[0 ^ RDRAM_ELEM16_XOR], 2);
+		vtx.y = _FIXED2FLOAT(((s16*)_addr)[1 ^ RDRAM_ELEM16_XOR], 2);
 		vtx.z = 0.0f;
-		vtx.r = _FIXED2FLOATCOLOR(_addr[4^3], 8 );
-		vtx.g = _FIXED2FLOATCOLOR(_addr[5^3], 8 );
-		vtx.b = _FIXED2FLOATCOLOR(_addr[6^3], 8 );
-		vtx.a = _FIXED2FLOATCOLOR(_addr[7^3], 8 );
+		vtx.r = _FIXED2FLOATCOLOR(_addr[4^ RDRAM_BYTE_XOR], 8 );
+		vtx.g = _FIXED2FLOATCOLOR(_addr[5^ RDRAM_BYTE_XOR], 8 );
+		vtx.b = _FIXED2FLOATCOLOR(_addr[6^ RDRAM_BYTE_XOR], 8 );
+		vtx.a = _FIXED2FLOATCOLOR(_addr[7^ RDRAM_BYTE_XOR], 8 );
 		vtx.flag = 0;
 		vtx.HWLight = 0;
 		vtx.clip = 0;
 		if(textured != 0) {
 			if (gDP.otherMode.texturePersp != 0) {
-				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ 1], 5);
-				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ 1], 5);
+				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ RDRAM_ELEM16_XOR], 5);
+				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ RDRAM_ELEM16_XOR], 5);
 			} else {
-				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ 1], 6);
-				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ 1], 6);
+				vtx.s = _FIXED2FLOAT(((s16*)_addr)[4 ^ RDRAM_ELEM16_XOR], 6);
+				vtx.t = _FIXED2FLOAT(((s16*)_addr)[5 ^ RDRAM_ELEM16_XOR], 6);
 			}
 
 			int invw = ((int*)_addr)[3];
@@ -538,9 +539,9 @@ void ZSortBOSS_Lighting( u32 _w0, u32 _w1 )
 	for(u32 i = 0; i < num; i++) {
 		SPVertex & vtx = pVtx[i];
 
-		vtx.nx = _FIXED2FLOAT(((s8*)DMEM)[(nsrs++)^3],8);
-		vtx.ny = _FIXED2FLOAT(((s8*)DMEM)[(nsrs++)^3],8);
-		vtx.nz = _FIXED2FLOAT(((s8*)DMEM)[(nsrs++)^3],8);
+		vtx.nx = _FIXED2FLOAT(((s8*)DMEM)[(nsrs++)^ RDRAM_BYTE_XOR],8);
+		vtx.ny = _FIXED2FLOAT(((s8*)DMEM)[(nsrs++)^ RDRAM_BYTE_XOR],8);
+		vtx.nz = _FIXED2FLOAT(((s8*)DMEM)[(nsrs++)^ RDRAM_BYTE_XOR],8);
 
 		// TODO: implement light vertex if ever needed
 		//gSPLightVertex(vtx);
@@ -553,13 +554,13 @@ void ZSortBOSS_Lighting( u32 _w0, u32 _w1 )
 		vtx.t = (y + 0.5f) * 1024.0f;
 
 		// TODO: is this ever send to RDRAM?
-		//DMEM[(cdest++)^3] = (u8)(vtx.r * 255.0f);
-		//DMEM[(cdest++)^3] = (u8)(vtx.g * 255.0f);
-		//DMEM[(cdest++)^3] = (u8)(vtx.b * 255.0f);
-		//DMEM[(cdest++)^3] = (u8)(vtx.a * 255.0f);
+		//DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.r * 255.0f);
+		//DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.g * 255.0f);
+		//DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.b * 255.0f);
+		//DMEM[(cdest++)^ RDRAM_BYTE_XOR] = (u8)(vtx.a * 255.0f);
 
-		((s16*)DMEM)[(tdest++)^1] = (s16)vtx.s;
-		((s16*)DMEM)[(tdest++)^1] = (s16)vtx.t;
+		((s16*)DMEM)[(tdest++)^ RDRAM_ELEM16_XOR] = (s16)vtx.s;
+		((s16*)DMEM)[(tdest++)^ RDRAM_ELEM16_XOR] = (s16)vtx.t;
 	}
 
 	LOG(LOG_VERBOSE, "ZSortBOSS_Lighting (0x%08x, 0x%08x)", _w0, _w1);
@@ -625,21 +626,21 @@ void ZSortBOSS_TransformLights( u32 _w0, u32 _w1 )
 	{
 		assert(0);
 
-		gSP.lights.rgb[i][R] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+8+0)^3], 8 );
-		gSP.lights.rgb[i][G] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+8+1)^3], 8 );
-		gSP.lights.rgb[i][B] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+8+2)^3], 8 );
+		gSP.lights.rgb[i][R] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+8+0)^ RDRAM_BYTE_XOR], 8 );
+		gSP.lights.rgb[i][G] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+8+1)^ RDRAM_BYTE_XOR], 8 );
+		gSP.lights.rgb[i][B] = _FIXED2FLOATCOLOR(((u8*)DMEM)[(addr+8+2)^ RDRAM_BYTE_XOR], 8 );
 
-		gSP.lights.xyz[i][X] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+0)^3]),8);
-		gSP.lights.xyz[i][Y] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+1)^3]),8);
-		gSP.lights.xyz[i][Z] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+2)^3]),8);
+		gSP.lights.xyz[i][X] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+0)^ RDRAM_BYTE_XOR]),8);
+		gSP.lights.xyz[i][Y] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+1)^ RDRAM_BYTE_XOR]),8);
+		gSP.lights.xyz[i][Z] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+2)^ RDRAM_BYTE_XOR]),8);
 		ZSortBOSS_TransformVectorNormalize( gSP.lights.xyz[i], gSP.matrix.modelView[gSP.matrix.modelViewi] );
 		addr += 24;
 	}
 	for(int i = 0; i < 2; i++)
 	{
-		gSP.lookat.xyz[i][X] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+0)^3]),8);
-		gSP.lookat.xyz[i][Y] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+1)^3]),8);
-		gSP.lookat.xyz[i][Z] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+2)^3]),8);
+		gSP.lookat.xyz[i][X] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+0)^ RDRAM_BYTE_XOR]),8);
+		gSP.lookat.xyz[i][Y] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+1)^ RDRAM_BYTE_XOR]),8);
+		gSP.lookat.xyz[i][Z] = _FIXED2FLOAT((((s8*)DMEM)[(addr+16+2)^ RDRAM_BYTE_XOR]),8);
 		ZSortBOSS_TransformVectorNormalize( gSP.lookat.xyz[i], gSP.matrix.modelView[gSP.matrix.modelViewi] );
 		addr += 24;
 	}
@@ -668,8 +669,8 @@ void ZSortBOSS_Audio2( u32 _w0, u32 _w1 )
 
 	// Written by previous ZSortBOSS_MoveWord
 	u16 v11[2];
-	v11[0] = ((u16*)DMEM)[(0x904>>1)^1];
-	v11[1] = ((u16*)DMEM)[((0x904+2)>>1)^1];
+	v11[0] = ((u16*)DMEM)[(0x904>>1)^ RDRAM_ELEM16_XOR];
+	v11[1] = ((u16*)DMEM)[((0x904+2)>>1)^ RDRAM_ELEM16_XOR];
 
 	for(int i = 0; i < len; i+=4) {
 
@@ -681,10 +682,10 @@ void ZSortBOSS_Audio2( u32 _w0, u32 _w1 )
 			fractpart = fabsf(modff(val, &intpart));
 			int index = ((int)intpart) << 1;
 
-			s16 v9 = ((s16*)DMEM)[((0x30+index)>>1)^1];
-			s16 v10 = ((s16*)DMEM)[((0x32+index)>>1)^1];
+			s16 v9 = ((s16*)DMEM)[((0x30+index)>>1)^ RDRAM_ELEM16_XOR];
+			s16 v10 = ((s16*)DMEM)[((0x32+index)>>1)^ RDRAM_ELEM16_XOR];
 			s16 v12 = v10 - v9;
-			s16 v13 = ((s16*)DMEM)[(dst>>1)^1];
+			s16 v13 = ((s16*)DMEM)[(dst>>1)^ RDRAM_ELEM16_XOR];
 
 			for(int k = 0; k < 2; k++) {
 
@@ -696,7 +697,7 @@ void ZSortBOSS_Audio2( u32 _w0, u32 _w1 )
 				res2 = v13 << 16;
 				res3 = (res2 + res1) >> 16;
 
-				((s16*)DMEM)[(dst>>1)^1] = res3;
+				((s16*)DMEM)[(dst>>1)^ RDRAM_ELEM16_XOR] = res3;
 				dst+=2;
 			}
 		}
@@ -712,7 +713,7 @@ void ZSortBOSS_Audio3( u32 _w0, u32 _w1 )
 
 	for(int i = 0; i < 8; i++) {
 		for(int j = 0; j < 8; j++) {
-			gstate.table[i][j] = ((s16*)RDRAM)[((addr+(i<<4)+(j<<1))>>1)^1];
+			gstate.table[i][j] = ((s16*)RDRAM)[((addr+(i<<4)+(j<<1))>>1)^ RDRAM_ELEM16_XOR];
 		}
 	}
 
@@ -736,12 +737,12 @@ void ZSortBOSS_Audio4( u32 _w0, u32 _w1 )
 	int len = (_w0 & 0xfff);
 
 	// Written by previous ZSortBOSS_MoveWord
-	s16 v1 = ((s16*)DMEM)[(0>>1)^1];
-	s16 v2 = ((s16*)DMEM)[(2>>1)^1];
+	s16 v1 = ((s16*)DMEM)[(0>>1)^ RDRAM_ELEM16_XOR];
+	s16 v2 = ((s16*)DMEM)[(2>>1)^ RDRAM_ELEM16_XOR];
 
 	for(int l1 = len; l1 != 0; l1-=9) {
 
-		u32 r9 = ((u8*)RDRAM)[(src++)^3];
+		u32 r9 = ((u8*)RDRAM)[(src++)^ RDRAM_BYTE_XOR];
 		int index = (r9 & 0xf) << 1;
 
 		if(index > 6) {
@@ -757,10 +758,10 @@ void ZSortBOSS_Audio4( u32 _w0, u32 _w1 )
 
 		for(int l2 = 0; l2 < 2; l2++) {
 
-			s32 a = ((s8*)RDRAM)[(src++)^3];
-			s32 b = ((s8*)RDRAM)[(src++)^3];
-			s32 c = ((s8*)RDRAM)[(src++)^3];
-			s32 d = ((s8*)RDRAM)[(src++)^3];
+			s32 a = ((s8*)RDRAM)[(src++)^ RDRAM_BYTE_XOR];
+			s32 b = ((s8*)RDRAM)[(src++)^ RDRAM_BYTE_XOR];
+			s32 c = ((s8*)RDRAM)[(src++)^ RDRAM_BYTE_XOR];
+			s32 d = ((s8*)RDRAM)[(src++)^ RDRAM_BYTE_XOR];
 
 			s16 coeff[8];
 			coeff[0] = a>>4;
@@ -785,10 +786,10 @@ void ZSortBOSS_Audio4( u32 _w0, u32 _w1 )
 
 				s32 res2 = v1*gstate.table[index][i] + v2*gstate.table[index+1][i];
 
-				dst[i^1] = (res1*c2 + res2*c2) >> 16;
+				dst[i^ RDRAM_ELEM16_XOR] = (res1*c2 + res2*c2) >> 16;
 			}
-			v1 = dst[6^1];
-			v2 = dst[7^1];
+			v1 = dst[6^ RDRAM_ELEM16_XOR];
+			v2 = dst[7^ RDRAM_ELEM16_XOR];
 			dst += 8;
 		}
 	}

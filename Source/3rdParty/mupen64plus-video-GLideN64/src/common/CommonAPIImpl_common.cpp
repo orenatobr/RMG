@@ -151,9 +151,16 @@ private:
 };
 #endif
 
+#if defined(__WIIU__) && defined(RMG_WIIU_PROBES)
+#include "wiiu_probe.h"
+#else
+#include "wiiu_probe_off.h"
+#endif
+
 void PluginAPI::ProcessDList()
 {
 	LOG(LOG_APIFUNC, "ProcessDList");
+	WIIU_PROBE_DLIST();
 #ifdef RSPTHREAD
 	_callAPICommand(ProcessDListCommand());
 #else

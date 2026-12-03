@@ -1,4 +1,5 @@
 #include "GLideN64.h"
+#include "../endian_rdram.h"
 #include "F3D.h"
 #include "F3DEX.h"
 #include "F3DEX2.h"
@@ -324,7 +325,7 @@ static void F3DEX3_TriSnake(u32 w0, u32 /*w1 - read explicitly from RDRAM*/)
 		// SS i0 i1 i2 | i3 i4 i5 i6 | i7  i8 ...
 		// RDRAM is layed out as little endian so we have the XOR with 3
 		// i2 i1 i0 SS | i6 i5 i4 i3 | i10 i9 ...
-		u32 cursorLoc = (cursor++) ^ 3;
+		u32 cursorLoc = (cursor++) ^ RDRAM_BYTE_XOR;
 		if (cursorLoc >= RDRAMSize)
 		{
 			break;
@@ -368,7 +369,7 @@ static void F3DEX3_Memset(u32 w0, u32 w1)
 
 static void F3DEX3_Mtx(u32 w0, u32 w1)
 {
-	gSPMatrix(w1, _SHIFTR(w0, 0, 8) ^ G_MTX_PUSH ^ G_MTX_LOAD);
+	gSPMatrix(w1, _SHIFTR(w0, 0, 8) ^ G_MTX_PUSH ^ G_MTX_LOAD); // endian: keep, bit logic, G_MTX flag combination, not a memory swizzle
 }
 
 void F3DEX3_Init()

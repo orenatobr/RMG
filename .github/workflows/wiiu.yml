@@ -1,0 +1,38 @@
+name: RMG Wii U
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'Source/WiiU/**'
+      - 'Source/3rdParty/gx2gl/**'
+      - 'Source/3rdParty/mupen64plus-*/**'
+      - 'Source/RMG-Core/**'
+      - 'Script/WiiU/**'
+      - '.github/workflows/wiiu.yml'
+
+jobs:
+  build-wiiu:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+      - name: Build RMG for Wii U
+        run: |
+          # Script/WiiU/build.sh runs the official devkitPPC container and fetches the prebuilt CafeGLSL library.
+          Script/WiiU/build.sh "$RUNNER_TEMP/build-wiiu"
+          mkdir -p dist
+          cp "$RUNNER_TEMP/build-wiiu/RMG-WiiU.rpx" "$RUNNER_TEMP/build-wiiu/RMG-WiiU.wuhb" dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RMG-WiiU
+          path: dist/*
+      - name: Attach to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${GITHUB_REF_NAME}" dist/RMG-WiiU.rpx dist/RMG-WiiU.wuhb --clobber

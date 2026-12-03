@@ -88,7 +88,7 @@ void PaletteTexture::update()
 	u32 * palette = (u32*)m_pbuf;
 	u16 *src = (u16*)&TMEM[256];
 	for (int i = 0; i < 256; ++i)
-		palette[i] = swapword(src[i * 4]);
+		palette[i] = swapword(le16_to_host(src[i * 4]));
 
 	const FramebufferTextureFormats & fbTexFormats = gfxContext.getFramebufferTextureFormats();
 	Context::UpdateTextureDataParams params;

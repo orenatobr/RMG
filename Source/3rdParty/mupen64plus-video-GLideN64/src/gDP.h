@@ -23,13 +23,47 @@
 #define TEXTUREMODE_FRAMEBUFFER		3
 #define TEXTUREMODE_FRAMEBUFFER_BG	4
 
-#define LOADTYPE_BLOCK			0
+#define LOADTYPE_BLOCK		0
 #define LOADTYPE_TILE			1
 
 struct gDPCombine
 {
 	union
 	{
+#if defined(M64P_BIG_ENDIAN)
+		// Big endian: each 32 bit unit is allocated from its most significant bit, and the first unit is the high word
+		// (muxs0). Fields are listed in reverse inside each unit so that every field keeps its little endian bit
+		// position, and the muxs0/muxs1 pair is declared high word first.
+		struct
+		{
+			unsigned	pad0	: 8;
+
+			// muxs0 (high word)
+			unsigned	saRGB0	: 4;
+			unsigned	mRGB0	: 5;
+			unsigned	saA0	: 3;
+			unsigned	mA0		: 3;
+			unsigned	saRGB1	: 4;
+			unsigned	mRGB1	: 5;
+
+			// muxs1 (low word)
+			unsigned	sbRGB0	: 4;
+			unsigned	sbRGB1	: 4;
+			unsigned	saA1	: 3;
+			unsigned	mA1		: 3;
+			unsigned	aRGB0	: 3;
+			unsigned	sbA0	: 3;
+			unsigned	aA0		: 3;
+			unsigned	aRGB1	: 3;
+			unsigned	sbA1	: 3;
+			unsigned	aA1		: 3;
+		};
+
+		struct
+		{
+			u32			muxs0, muxs1;
+		};
+#else
 		struct
 		{
 			// muxs1
@@ -57,6 +91,7 @@ struct gDPCombine
 		{
 			u32			muxs1, muxs0;
 		};
+#endif
 
 		u64				mux;
 	};
@@ -69,6 +104,19 @@ struct gDPTile
 
 	union
 	{
+#if defined(M64P_BIG_ENDIAN)
+		// Big endian: fields are listed in reverse inside each 32 bit unit (see gDPCombine).
+		struct
+		{
+			unsigned	pad0	: 30;
+			unsigned	clampt	: 1;
+			unsigned	mirrort	: 1;
+
+			unsigned	pad1	: 30;
+			unsigned	clamps	: 1;
+			unsigned	mirrors	: 1;
+		};
+#else
 		struct
 		{
 			unsigned	mirrort	: 1;
@@ -79,6 +127,7 @@ struct gDPTile
 			unsigned	clamps	: 1;
 			unsigned	pad1	: 30;
 		};
+#endif
 
 		struct
 		{
@@ -138,6 +187,61 @@ struct gDPInfo
 {
 	struct OtherMode
 	{
+#if defined(M64P_BIG_ENDIAN)
+		union
+		{
+			struct
+			{
+				// Big endian: the first 32 bit unit is the high word (h). Fields are listed in reverse inside each
+				// unit, see gDPCombine.
+				unsigned int pad : 8;
+				unsigned int pipelineMode : 1;
+				unsigned int unusedColorDither : 1; // unsupported
+				unsigned int cycleType : 2;
+				unsigned int texturePersp : 1;
+				unsigned int textureDetail : 2;
+				unsigned int textureLOD : 1;
+				unsigned int textureLUT : 2;
+				unsigned int textureFilter : 2;
+				unsigned int bi_lerp0 : 1;
+				unsigned int bi_lerp1 : 1;
+				unsigned int convert_one : 1;
+				unsigned int combineKey : 1;
+				unsigned int colorDither : 2;
+				unsigned int alphaDither : 2;
+				unsigned int blendMask : 4;
+
+				unsigned int c1_m1a : 2;
+				unsigned int c2_m1a : 2;
+				unsigned int c1_m1b : 2;
+				unsigned int c2_m1b : 2;
+				unsigned int c1_m2a : 2;
+				unsigned int c2_m2a : 2;
+				unsigned int c1_m2b : 2;
+				unsigned int c2_m2b : 2;
+				unsigned int textureEdge : 1;
+				unsigned int forceBlender : 1;
+				unsigned int alphaCvgSel : 1;
+				unsigned int cvgXAlpha : 1;
+				unsigned int depthMode : 2;
+				unsigned int cvgDest : 2;
+				unsigned int colorOnCvg : 1;
+				unsigned int imageRead : 1;
+				unsigned int depthUpdate : 1;
+				unsigned int depthCompare : 1;
+				unsigned int AAEnable : 1;
+				unsigned int depthSource : 1;
+				unsigned int alphaCompare : 2;
+			};
+
+			u64			_u64;
+
+			struct
+			{
+				u32			h, l;
+			};
+		};
+#else
 		union
 		{
 			struct
@@ -205,6 +309,7 @@ struct gDPInfo
 				u32			l, h;
 			};
 		};
+#endif
 	} otherMode;
 
 	gDPCombine combine;

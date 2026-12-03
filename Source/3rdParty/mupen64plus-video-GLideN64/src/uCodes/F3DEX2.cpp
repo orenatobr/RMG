@@ -16,7 +16,7 @@ using namespace std;
 
 void F3DEX2_Mtx( u32 w0, u32 w1 )
 {
-	gSPMatrix( w1, _SHIFTR( w0, 0, 8 ) ^ G_MTX_PUSH );
+	gSPMatrix( w1, _SHIFTR( w0, 0, 8 ) ^ G_MTX_PUSH ); // endian: keep, bit logic, G_MTX flag combination, not a memory swizzle
 }
 
 void F3DEX2_MoveMem( u32 w0, u32 w1 )

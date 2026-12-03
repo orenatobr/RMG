@@ -1,0 +1,16 @@
+--- a/src/core/gx2gl_shader_compat.cpp
++++ b/src/core/gx2gl_shader_compat.cpp
+@@ -315,9 +315,11 @@
+   }
+   consume_interpolation_qualifiers(line, &cursor);
+ 
+-  if (consume_keyword(line, &cursor, "in")) {
++  /* RMG Wii U: GLideN64 writes its interface qualifiers through the macros "# define IN in" and
++   * "# define OUT out", and this parser reads the source before preprocessing. Accept the macro spellings too. */
++  if (consume_keyword(line, &cursor, "in") || consume_keyword(line, &cursor, "IN")) {
+     decl->storage = "in";
+-  } else if (consume_keyword(line, &cursor, "out")) {
++  } else if (consume_keyword(line, &cursor, "out") || consume_keyword(line, &cursor, "OUT")) {
+     decl->storage = "out";
+   } else {
+     return false;

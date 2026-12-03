@@ -1419,6 +1419,9 @@ GLuint _createVertexShader(const ShaderPart* _header, const ShaderPart* _body, c
 	glCompileShader(shader_object);
 	if (!Utils::checkShaderCompileStatus(shader_object))
 		Utils::logErrorShader(GL_VERTEX_SHADER, strShaderData);
+#ifdef __WIIU__
+	wiiuRegisterVertexSource(shader_object, GL_VERTEX_SHADER, strShader);
+#endif
 	return shader_object;
 }
 
