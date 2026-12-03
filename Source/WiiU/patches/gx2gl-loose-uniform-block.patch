@@ -1,0 +1,320 @@
+# RMG Wii U: uniforms of the CafeGLSL loose uniform block.
+# 1. GX2 reports member offsets in 32 bit words; gx2gl used them as bytes, so only the member at offset 0 was right.
+# 2. Scalar and vec2/vec3 arrays in a block have a 16 byte element stride.
+# 3. The block named __cafe_loose_uniforms is implicit, a user buffer at binding point 0 must not replace it.
+# 4. The GPU reads block memory late, so every draw binds its own copy.
+# Marker: RMG Wii U: GX2 reports the offset of a uniform block member
+--- a/src/core/gl_shader.cpp
++++ b/src/core/gl_shader.cpp
+@@ -39,6 +39,11 @@
+ #define GL_LOCATION_BLOCK_MASK 0x3FFFu
+ #define GX2GL_INFO_LOG_CAPACITY 4096
+ #define GX2GL_CAFEGLSL_VIRTUAL_UNIFORM_BLOCK_LOCATION 15u
++
++// Per draw copies of uniform block memory, see bind_uniform_copy().
++#define UNIFORM_RING_SIZE (4u * 1024u * 1024u)
++static uint8_t *g_uniform_ring = NULL;
++static uint32_t g_uniform_ring_head = 0;
+ #define GX2GL_MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS 64u
+ #define GX2GL_MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS 4u
+ 
+@@ -617,6 +622,11 @@
+   return -1;
+ }
+ 
++// RMG Wii U: GX2 reports the offset of a uniform block member in 32 bit words, the block memory is addressed in bytes.
++static uint32_t uniform_var_block_byte_offset(const GX2UniformVar &var) {
++  return (uint32_t)var.offset * (uint32_t)sizeof(uint32_t);
++}
++
+ static bool get_active_uniform_info(GLProgram *prog, GLuint index, ActiveUniformInfo *info) {
+   GX2VertexShader *vs;
+   GX2PixelShader *ps;
+@@ -637,11 +647,13 @@
+       info->size = (GLint)shader_var_element_count(vs->uniformVars[i].count);
+       info->type = shader_var_type_to_gl_enum(vs->uniformVars[i].type);
+       info->block_index = GetStageUniformBlockIndex(prog, vs->uniformVars[i].block, false);
+-      info->offset = (GLint)vs->uniformVars[i].offset;
++      info->offset = (GLint)(vs->uniformVars[i].block < 0
++                                 ? vs->uniformVars[i].offset
++                                 : uniform_var_block_byte_offset(vs->uniformVars[i]));
+       info->location = vs->uniformVars[i].block < 0
+                            ? make_direct_uniform_location(false, (uint32_t)vs->uniformVars[i].offset)
+                            : (GLint)(((uint32_t)vs->uniformVars[i].block << 16) |
+-                                     ((uint32_t)vs->uniformVars[i].offset & 0xFFFFu));
++                                     (uniform_var_block_byte_offset(vs->uniformVars[i]) & 0xFFFFu));
+       return info->type != 0;
+     }
+   }
+@@ -653,12 +665,14 @@
+       info->size = (GLint)shader_var_element_count(ps->uniformVars[i].count);
+       info->type = shader_var_type_to_gl_enum(ps->uniformVars[i].type);
+       info->block_index = GetStageUniformBlockIndex(prog, ps->uniformVars[i].block, true);
+-      info->offset = (GLint)ps->uniformVars[i].offset;
++      info->offset = (GLint)(ps->uniformVars[i].block < 0
++                                 ? ps->uniformVars[i].offset
++                                 : uniform_var_block_byte_offset(ps->uniformVars[i]));
+       info->location = ps->uniformVars[i].block < 0
+                            ? make_direct_uniform_location(true, (uint32_t)ps->uniformVars[i].offset)
+                            : (GLint)(GL_LOCATION_STAGE_PIXEL |
+                                      ((uint32_t)ps->uniformVars[i].block << 16) |
+-                                     ((uint32_t)ps->uniformVars[i].offset & 0xFFFFu));
++                                     (uniform_var_block_byte_offset(ps->uniformVars[i]) & 0xFFFFu));
+       return info->type != 0;
+     }
+   }
+@@ -769,13 +783,15 @@
+       GLint candidate = vs->uniformVars[i].block < 0
+                             ? make_direct_uniform_location(false, (uint32_t)vs->uniformVars[i].offset)
+                             : (GLint)(((uint32_t)vs->uniformVars[i].block << 16) |
+-                                      ((uint32_t)vs->uniformVars[i].offset & 0xFFFFu));
++                                      (uniform_var_block_byte_offset(vs->uniformVars[i]) & 0xFFFFu));
+       if (candidate != location) continue;
+       if (pixel_stage) *pixel_stage = false;
+       if (type) *type = vs->uniformVars[i].type;
+       if (element_count) *element_count = shader_var_element_count(vs->uniformVars[i].count);
+       if (block_index) *block_index = vs->uniformVars[i].block >= 0 ? (uint32_t)vs->uniformVars[i].block : 0u;
+-      if (offset) *offset = (uint32_t)vs->uniformVars[i].offset;
++      if (offset) *offset = vs->uniformVars[i].block < 0
++                               ? (uint32_t)vs->uniformVars[i].offset
++                               : uniform_var_block_byte_offset(vs->uniformVars[i]);
+       if (word_count) {
+         *word_count = shader_var_type_word_count(vs->uniformVars[i].type) *
+                       shader_var_element_count(vs->uniformVars[i].count);
+@@ -790,13 +806,15 @@
+                             ? make_direct_uniform_location(true, (uint32_t)ps->uniformVars[i].offset)
+                             : (GLint)(GL_LOCATION_STAGE_PIXEL |
+                                       ((uint32_t)ps->uniformVars[i].block << 16) |
+-                                      ((uint32_t)ps->uniformVars[i].offset & 0xFFFFu));
++                                      (uniform_var_block_byte_offset(ps->uniformVars[i]) & 0xFFFFu));
+       if (candidate != location) continue;
+       if (pixel_stage) *pixel_stage = true;
+       if (type) *type = ps->uniformVars[i].type;
+       if (element_count) *element_count = shader_var_element_count(ps->uniformVars[i].count);
+       if (block_index) *block_index = ps->uniformVars[i].block >= 0 ? (uint32_t)ps->uniformVars[i].block : 0u;
+-      if (offset) *offset = (uint32_t)ps->uniformVars[i].offset;
++      if (offset) *offset = ps->uniformVars[i].block < 0
++                               ? (uint32_t)ps->uniformVars[i].offset
++                               : uniform_var_block_byte_offset(ps->uniformVars[i]);
+       if (word_count) {
+         *word_count = shader_var_type_word_count(ps->uniformVars[i].type) *
+                       shader_var_element_count(ps->uniformVars[i].count);
+@@ -1323,6 +1341,7 @@
+ 
+ static bool is_cafeglsl_implicit_uniform_block(const GX2UniformBlock *block) {
+   if (!block) return false;
++  if (block->name && strcmp(block->name, "__cafe_loose_uniforms") == 0) return true;
+   return (!block->name || block->name[0] == '\0') &&
+          block->offset == GX2GL_CAFEGLSL_VIRTUAL_UNIFORM_BLOCK_LOCATION;
+ }
+@@ -1922,6 +1941,36 @@
+              : vs && vs->mode == GX2_SHADER_MODE_UNIFORM_BLOCK;
+ }
+ 
++// Stores words into GPU uniform block memory (little endian). Arrays of scalars and of 2 or 3 component
++// vectors have a 16 byte element stride there, while glUniform*v passes them tightly packed.
++static bool store_uniform_block_words(GLProgram *prog, GLint location,
++                                      uint8_t *base, uint32_t size,
++                                      uint32_t offset, const uint32_t *data,
++                                      GLsizei count_words) {
++  GX2ShaderVarType Type = GX2_SHADER_VAR_TYPE_FLOAT;
++  uint32_t Elements = 0;
++  bool Known = get_uniform_var_by_location(prog, location, NULL, &Type,
++                                           NULL, NULL, NULL, &Elements);
++  uint32_t Components = shader_var_type_word_count(Type);
++  bool PaddedArray = Known && Components > 0u && Components < 4u && Elements > 1u &&
++                     count_words > (GLsizei)Components &&
++                     count_words <= (GLsizei)(Components * Elements);
++  uint32_t UploadSize = PaddedArray
++                            ? ((uint32_t)(count_words - 1) / Components) * 16u +
++                                  ((uint32_t)(count_words - 1) % Components + 1u) * 4u
++                            : (uint32_t)count_words * (uint32_t)sizeof(uint32_t);
++  if (!base || offset > size || UploadSize > size - offset) return false;
++  for (GLsizei i = 0; i < count_words; ++i) {
++    uint32_t Index = PaddedArray
++                         ? ((uint32_t)i / Components) * 4u + (uint32_t)i % Components
++                         : (uint32_t)i;
++    uint32_t Swapped = CPU_TO_GPU_32(data[i]);
++    memcpy(base + offset + Index * sizeof(uint32_t), &Swapped, sizeof(Swapped));
++  }
++  DCFlushRange(base + offset, UploadSize);
++  return true;
++}
++
+ static bool write_uniform_storage_words(GLProgram *prog, GLint location,
+                                         const uint32_t *data,
+                                         GLsizei count_words,
+@@ -1936,34 +1985,8 @@
+     uint8_t *shadow = is_pixel ? prog->ps_direct_uniform_shadow : prog->vs_direct_uniform_shadow;
+     uint32_t shadow_size = is_pixel ? prog->ps_direct_uniform_shadow_size : prog->vs_direct_uniform_shadow_size;
+     if (stage_uses_virtual_uniform_block(prog, is_pixel)) {
+-      uint32_t shadow_offset = offset;
+-      GX2ShaderVarType Type = GX2_SHADER_VAR_TYPE_FLOAT;
+-      uint32_t Elements = 0;
+-      bool Known = get_uniform_var_by_location(prog, location, NULL, &Type,
+-                                               NULL, NULL, NULL, &Elements);
+-      uint32_t Components = Type == GX2_SHADER_VAR_TYPE_FLOAT ? 1u :
+-                            Type == GX2_SHADER_VAR_TYPE_FLOAT2 ? 2u :
+-                            Type == GX2_SHADER_VAR_TYPE_FLOAT3 ? 3u : 0u;
+-      bool PaddedArray = Known && Components > 0u && Elements > 1u &&
+-                         count_words > (GLsizei)Components &&
+-                         count_words <= (GLsizei)(Components * Elements);
+-      uint32_t UploadSize = PaddedArray
+-                                ? ((uint32_t)(count_words - 1) / Components) * 16u +
+-                                      ((uint32_t)(count_words - 1) % Components + 1u) * 4u
+-                                : byte_count;
+-      if (!shadow || shadow_offset > shadow_size ||
+-          UploadSize > shadow_size - shadow_offset) return false;
+-      for (GLsizei i = 0; i < count_words; ++i) {
+-        uint32_t Index = PaddedArray
+-                             ? ((uint32_t)i / Components) * 4u +
+-                                   (uint32_t)i % Components
+-                             : (uint32_t)i;
+-        uint32_t Swapped = CPU_TO_GPU_32(data[i]);
+-        memcpy(shadow + shadow_offset + Index * sizeof(uint32_t),
+-               &Swapped, sizeof(Swapped));
+-      }
+-      DCFlushRange(shadow + shadow_offset, UploadSize);
+-      return true;
++      return store_uniform_block_words(prog, location, shadow, shadow_size, offset,
++                                       data, count_words);
+     }
+ 
+     uint32_t shadow_offset = offset * sizeof(uint32_t);
+@@ -1996,11 +2019,9 @@
+   UniformBlockShadow *block = is_pixel
+                                   ? (block_idx < prog->ps_block_count ? &prog->ps_blocks[block_idx] : NULL)
+                                   : (block_idx < prog->vs_block_count ? &prog->vs_blocks[block_idx] : NULL);
+-  if (!block || !block->buffer || offset + byte_count > block->size) return false;
+-  uint32_t *dst = (uint32_t *)((uint8_t *)block->buffer + offset);
+-  for (GLsizei i = 0; i < count_words; ++i) dst[i] = CPU_TO_GPU_32(data[i]);
+-  DCFlushRange(dst, byte_count);
+-  return true;
++  if (!block || !block->buffer) return false;
++  return store_uniform_block_words(prog, location, (uint8_t *)block->buffer, block->size,
++                                   offset, data, count_words);
+ }
+ 
+ static bool update_uniform_words(GLint location, const uint32_t *data,
+@@ -2253,6 +2274,34 @@
+   if (pixel_stage) GX2SetPixelUniformBlock(slot, required_size, data);
+   else GX2SetVertexUniformBlock(slot, required_size, data);
+   return true;
++}
++
++// The GPU reads uniform block memory when the command buffer runs, not when the draw is recorded, so every
++// draw binds its own copy of the program's uniforms.
++// ponytail: copies on every bind and waits for the GPU when the ring wraps; add dirty tracking and
++// timestamps if profiling asks for it.
++static void bind_uniform_copy(bool pixel_stage, uint32_t slot, uint32_t size, void *uniforms) {
++  uint32_t aligned = (size + 255u) & ~255u;
++  void *copy = uniforms;
++
++  if (!g_uniform_ring) {
++    g_uniform_ring = (uint8_t *)gl_mem_alloc(GL_MEM_TYPE_MEM2, UNIFORM_RING_SIZE, 256);
++  }
++  if (g_uniform_ring && aligned <= UNIFORM_RING_SIZE) {
++    if (g_uniform_ring_head > UNIFORM_RING_SIZE - aligned) {
++      GX2DrawDone();
++      g_uniform_ring_head = 0;
++    }
++    copy = g_uniform_ring + g_uniform_ring_head;
++    g_uniform_ring_head += aligned;
++    memcpy(copy, uniforms, size);
++  } else {
++    GX2DrawDone();
++  }
++  DCFlushRange(copy, size);
++  GX2Invalidate(GX2_INVALIDATE_MODE_UNIFORM_BLOCK, copy, size);
++  if (pixel_stage) GX2SetPixelUniformBlock(slot, size, copy);
++  else GX2SetVertexUniformBlock(slot, size, copy);
+ }
+ 
+ static void bind_program_uniform_blocks(GLProgram *prog) {
+@@ -2280,8 +2329,8 @@
+                                   false, gx2_location);
+       } else if (prog->vs_blocks && (uint32_t)block->vertex_block_index < prog->vs_block_count &&
+                  prog->vs_blocks[block->vertex_block_index].buffer) {
+-        GX2SetVertexUniformBlock(gx2_location, prog->vs_blocks[block->vertex_block_index].size,
+-                                 prog->vs_blocks[block->vertex_block_index].buffer);
++        bind_uniform_copy(false, gx2_location, prog->vs_blocks[block->vertex_block_index].size,
++                          prog->vs_blocks[block->vertex_block_index].buffer);
+       }
+     }
+ 
+@@ -2299,8 +2348,8 @@
+                                   true, gx2_location);
+       } else if (prog->ps_blocks && (uint32_t)block->pixel_block_index < prog->ps_block_count &&
+                  prog->ps_blocks[block->pixel_block_index].buffer) {
+-        GX2SetPixelUniformBlock(gx2_location, prog->ps_blocks[block->pixel_block_index].size,
+-                                prog->ps_blocks[block->pixel_block_index].buffer);
++        bind_uniform_copy(true, gx2_location, prog->ps_blocks[block->pixel_block_index].size,
++                          prog->ps_blocks[block->pixel_block_index].buffer);
+       }
+     }
+   }
+@@ -2308,26 +2357,16 @@
+   if (stage_uses_virtual_uniform_block(prog, false) &&
+       prog->vs_direct_uniform_shadow &&
+       prog->vs_direct_uniform_shadow_size > 0) {
+-    DCFlushRange(prog->vs_direct_uniform_shadow,
+-                 prog->vs_direct_uniform_shadow_size);
+-    GX2Invalidate(GX2_INVALIDATE_MODE_UNIFORM_BLOCK,
+-                  prog->vs_direct_uniform_shadow,
+-                  prog->vs_direct_uniform_shadow_size);
+-    GX2SetVertexUniformBlock(GX2GL_CAFEGLSL_VIRTUAL_UNIFORM_BLOCK_LOCATION,
+-                             prog->vs_direct_uniform_shadow_size,
+-                             prog->vs_direct_uniform_shadow);
++    bind_uniform_copy(false, GX2GL_CAFEGLSL_VIRTUAL_UNIFORM_BLOCK_LOCATION,
++                      prog->vs_direct_uniform_shadow_size,
++                      prog->vs_direct_uniform_shadow);
+   }
+   if (stage_uses_virtual_uniform_block(prog, true) &&
+       prog->ps_direct_uniform_shadow &&
+       prog->ps_direct_uniform_shadow_size > 0) {
+-    DCFlushRange(prog->ps_direct_uniform_shadow,
+-                 prog->ps_direct_uniform_shadow_size);
+-    GX2Invalidate(GX2_INVALIDATE_MODE_UNIFORM_BLOCK,
+-                  prog->ps_direct_uniform_shadow,
+-                  prog->ps_direct_uniform_shadow_size);
+-    GX2SetPixelUniformBlock(GX2GL_CAFEGLSL_VIRTUAL_UNIFORM_BLOCK_LOCATION,
+-                            prog->ps_direct_uniform_shadow_size,
+-                            prog->ps_direct_uniform_shadow);
++    bind_uniform_copy(true, GX2GL_CAFEGLSL_VIRTUAL_UNIFORM_BLOCK_LOCATION,
++                      prog->ps_direct_uniform_shadow_size,
++                      prog->ps_direct_uniform_shadow);
+   }
+ }
+ 
+@@ -2726,6 +2765,12 @@
+ }
+ 
+ void gl_shader_shutdown(void) {
++  if (g_uniform_ring) {
++    GX2DrawDone();
++    gl_mem_free(GL_MEM_TYPE_MEM2, g_uniform_ring);
++    g_uniform_ring = NULL;
++    g_uniform_ring_head = 0;
++  }
+   for (uint32_t i = 1; i < MAX_PROGRAMS; ++i) {
+     if (g_programs[i].in_use) {
+       destroy_program_object(&g_programs[i]);
+@@ -3823,14 +3868,15 @@
+ 
+     if (uniform->block >= 0) {
+       uint32_t index = (uint32_t)uniform->block;
++      uint32_t byte_offset = uniform_var_block_byte_offset(*uniform);
+       if (!prog->ps_blocks || index >= prog->ps_block_count ||
+           !prog->ps_blocks[index].buffer ||
+-          uniform->offset > prog->ps_blocks[index].size ||
+-          sizeof(word) > prog->ps_blocks[index].size - uniform->offset) {
++          byte_offset > prog->ps_blocks[index].size ||
++          sizeof(word) > prog->ps_blocks[index].size - byte_offset) {
+         continue;
+       }
+       uint32_t swapped = CPU_TO_GPU_32(word);
+-      memcpy((uint8_t *)prog->ps_blocks[index].buffer + uniform->offset,
++      memcpy((uint8_t *)prog->ps_blocks[index].buffer + byte_offset,
+              &swapped, sizeof(swapped));
+       DCFlushRange(prog->ps_blocks[index].buffer, prog->ps_blocks[index].size);
+       continue;
