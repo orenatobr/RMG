@@ -36,6 +36,7 @@
 #include "uCodes/ZSort.h"
 #include "uCodes/ZSortBOSS.h"
 #include "CRC.h"
+#include "endian_rdram.h"
 #include "Log.h"
 #include "DebugDump.h"
 #include "Graphics/Context.h"
@@ -398,7 +399,12 @@ void GBIInfo::loadMicrocode(u32 uc_start, u32 uc_dstart, u16 uc_dsize)
 	current.type = NONE;
 
 	// See if we can identify it by CRC
-	const u32 uc_crc = CRC_Calculate_Strict( 0xFFFFFFFF, &RDRAM[uc_start & 0x1FFFFFFF], 4096 );
+	// RMG Wii U: the table below holds CRCs of the little endian RDRAM image, rebuild that image on a big endian host.
+	u32 uc_image[1024];
+	memcpy(uc_image, &RDRAM[uc_start & 0x1FFFFFFF], sizeof(uc_image));
+	for (u32 & word : uc_image)
+		word = le32_to_host(word);
+	const u32 uc_crc = CRC_Calculate_Strict( 0xFFFFFFFF, uc_image, sizeof(uc_image) );
 	SpecialMicrocodeInfo infoToSearch;
 	infoToSearch.crc = uc_crc;
 	auto it = std::lower_bound(specialMicrocodes.begin(), specialMicrocodes.end(), infoToSearch,
