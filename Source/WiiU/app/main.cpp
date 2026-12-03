@@ -114,6 +114,11 @@ int main() {
     app.setRoot(rmg_ui::ScreenId::kSplash);
     // Optional test script on the SD card, see script_driver.hpp. Absent in normal use.
     input.script().load(std::string(WHBGetSdCardMountPath()) + "/wiiu/apps/RMG/ui_script.txt");
+    // Optional button script for player 1 inside a game, see wiiu_input.hpp. Absent in normal use.
+    const std::string padScript = std::string(WHBGetSdCardMountPath()) + "/wiiu/apps/RMG/pad_script.txt";
+    struct stat padScriptStat{};
+    if (stat(padScript.c_str(), &padScriptStat) == 0)
+        wiiu_input::LoadScript(padScript);
     wiiu_vidext_set_swap_hook(&wiiu_app::EmulatorHost::swapHook, &host);
 
     wiiu_app::watchdog::start();

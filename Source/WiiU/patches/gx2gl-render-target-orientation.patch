@@ -1,0 +1,283 @@
+# RMG Wii U: texture render targets keep OpenGL's orientation (row 0 is window y = 0).
+# gx2gl stored every target top row first, so a texture that was rendered to sampled upside down and a viewport
+# smaller than the texture landed on the wrong rows. Only the TV buffer stays mirrored. Covers viewport, scissor,
+# CPU clear, front face, gl_FragCoord, glReadPixels and glBlitFramebuffer.
+# Marker: RMG Wii U: render target orientation
+--- a/src/state/gl_state.cpp
++++ b/src/state/gl_state.cpp
+@@ -414,6 +414,12 @@
+   if (rect.width < 0) rect.width = 0;
+   if (rect.height < 0) rect.height = 0;
+   return rect;
++}
++
++/* RMG Wii U: render target orientation. The TV buffer is stored top row first, so GL window coordinates are mirrored
++ * there. A texture target keeps GL's orientation (row 0 is y = 0), so sampling it afterwards matches GL. */
++static bool draw_target_is_window(void) {
++  return g_gl_context->bound_framebuffer == 0;
+ }
+ 
+ static GLRect intersect_rect(GLRect a, GLRect b) {
+@@ -451,6 +457,7 @@
+     scissor.width = g_gl_context->scissor.width;
+     scissor.height = g_gl_context->scissor.height;
+     *rect = intersect_rect(surface_rect, scissor);
++    if (draw_target_is_window()) rect->y = surface_rect.height - (rect->y + rect->height);
+   } else {
+     *rect = surface_rect;
+   }
+@@ -1143,14 +1150,21 @@
+ 
+ static void emit_viewport_state(void) {
+   GLRect target = draw_target_rect();
+-  GLfloat flipped_y = (GLfloat)target.height -
+-                      (GLfloat)g_gl_context->viewport.y -
+-                      (GLfloat)g_gl_context->viewport.height;
++  GLfloat y = (GLfloat)g_gl_context->viewport.y;
++  GLfloat height = (GLfloat)g_gl_context->viewport.height;
+ 
+-  GX2SetViewport((GLfloat)g_gl_context->viewport.x,
+-                 flipped_y,
++  if (draw_target_is_window()) {
++    y = (GLfloat)target.height - y - height;
++  } else {
++    /* A negative height maps clip space y = -1 to the first row of the viewport. */
++    y += height;
++    height = -height;
++  }
++
++  GX2SetViewport((GLfloat)g_gl_context->viewport.x,
++                 y,
+                  (GLfloat)g_gl_context->viewport.width,
+-                 (GLfloat)g_gl_context->viewport.height,
++                 height,
+                  g_gl_context->viewport.near_z,
+                  g_gl_context->viewport.far_z);
+ }
+@@ -1178,7 +1192,7 @@
+   }
+ 
+   GX2SetScissor((uint32_t)scissor.x,
+-                (uint32_t)(target.height - (scissor.y + scissor.height)),
++                (uint32_t)(draw_target_is_window() ? target.height - (scissor.y + scissor.height) : scissor.y),
+                 (uint32_t)scissor.width,
+                 (uint32_t)scissor.height);
+ }
+@@ -1225,17 +1239,24 @@
+                     (uint8_t)g_gl_context->stencil_ref[1]);
+ }
+ 
++/* Mirroring a texture target reverses the winding seen by the rasterizer. */
++static GX2FrontFace target_front_face(void) {
++  GX2FrontFace face = map_front_face(g_gl_context->front_face);
++  if (draw_target_is_window()) return face;
++  return face == GX2_FRONT_FACE_CCW ? GX2_FRONT_FACE_CW : GX2_FRONT_FACE_CCW;
++}
++
+ static void emit_raster_state(void) {
+   GX2PolygonMode mode = map_polygon_mode(g_gl_context->polygon_mode);
+   GX2PolygonControlReg polygon;
+   bool polygon_mode_enabled = mode != GX2_POLYGON_MODE_TRIANGLE;
+   bool offset_enabled = polygon_offset_enabled_for_mode();
+ 
+-  GX2SetCullOnlyControl(map_front_face(g_gl_context->front_face),
++  GX2SetCullOnlyControl(target_front_face(),
+                         cull_front_enabled(),
+                         cull_back_enabled());
+   GX2InitPolygonControlReg(&polygon,
+-                           map_front_face(g_gl_context->front_face),
++                           target_front_face(),
+                            cull_front_enabled(),
+                            cull_back_enabled(),
+                            polygon_mode_enabled ? GX2_ENABLE : GX2_DISABLE,
+@@ -1294,7 +1315,7 @@
+     GX2SetLineWidth(g_gl_context->line_width);
+   }
+   if (dirty & (GL_DIRTY_CULL | GL_DIRTY_POLYGON_MODE |
+-               GL_DIRTY_PROVOKING_VERTEX)) {
++               GL_DIRTY_PROVOKING_VERTEX | GL_DIRTY_FRAMEBUFFER)) {
+     emit_raster_state();
+   }
+   if (dirty & GL_DIRTY_RASTERIZER_DISCARD) {
+--- a/src/core/gl_framebuffer.cpp
++++ b/src/core/gl_framebuffer.cpp
+@@ -1843,6 +1843,11 @@
+     default:
+         break;
+     }
++}
++
++// RMG Wii U: the surface row that holds GL row y of the read framebuffer. Only the TV buffer is stored mirrored.
++static GLint read_surface_row(const GX2Surface *surface, GLint y) {
++    return g_gl_context->bound_read_framebuffer == 0 ? (GLint)surface->height - 1 - y : y;
+ }
+ 
+ static GLboolean ReadSignedNormalizedColor(GLint x, GLint y,
+@@ -1899,7 +1904,7 @@
+                         Source->format == GX2_SURFACE_FORMAT_SNORM_R16_G16_B16_A16;
+     if (Success) {
+         for (GLsizei Row = 0; Row < height; ++Row) {
+-            GLint SourceY = (GLint)Source->height - 1 - (y + Row);
++            GLint SourceY = read_surface_row(Source, y + Row);
+             for (GLsizei Column = 0; Column < width; ++Column) {
+                 GLint SourceX = x + Column;
+                 size_t DestinationIndex = ((size_t)Row * (size_t)width +
+@@ -1993,7 +1998,7 @@
+     const bool OpaqueAlpha = InternalFormat == GL_RGB16F ||
+                              InternalFormat == GL_RGB32F;
+     for (GLsizei Row = 0; Row < Height; ++Row) {
+-        const GLint SourceY = (GLint)Source->height - 1 - (Y + Row);
++        const GLint SourceY = read_surface_row(Source, Y + Row);
+         for (GLsizei Column = 0; Column < Width; ++Column) {
+             float *Pixel = Destination +
+                 ((size_t)Row * (size_t)Width + (size_t)Column) * 4u;
+@@ -2142,7 +2147,7 @@
+         InternalFormat == GL_RGB32I || InternalFormat == GL_RGB8UI ||
+         InternalFormat == GL_RGB16UI || InternalFormat == GL_RGB32UI;
+     for (GLsizei Row = 0; Row < Height; ++Row) {
+-        const GLint SourceY = (GLint)Source->height - 1 - (Y + Row);
++        const GLint SourceY = read_surface_row(Source, Y + Row);
+         for (GLsizei Column = 0; Column < Width; ++Column) {
+             const GLint SourceX = X + Column;
+             int64_t *Pixel = Destination +
+@@ -3026,9 +3031,8 @@
+ 
+ static uint8_t *surface_texel(GX2Surface *surface, GLint x, GLint y) {
+     uint32_t bytes = surface_bytes_per_pixel(surface->format);
+-    uint32_t surface_y = surface->height - 1u - (uint32_t)y;
+     return (uint8_t *)surface->image +
+-           (((size_t)surface_y * (size_t)surface->pitch + (size_t)x) * bytes);
++           (((size_t)y * (size_t)surface->pitch + (size_t)x) * bytes);
+ }
+ 
+ static const uint8_t *surface_texel_const(const GX2Surface *surface,
+@@ -3457,6 +3461,22 @@
+     }
+ 
+     gl_bind_framebuffers();
++
++    /* RMG Wii U: the CPU blit addresses surface rows; mirror the y coordinates of the TV buffer into rows. */
++    if (g_gl_context->bound_read_framebuffer == 0) {
++        GX2ColorBuffer *window = get_read_color_buffer();
++        if (window) {
++            srcY0 = (GLint)window->surface.height - srcY0;
++            srcY1 = (GLint)window->surface.height - srcY1;
++        }
++    }
++    if (g_gl_context->bound_framebuffer == 0) {
++        GX2ColorBuffer *window = gl_get_draw_color_buffer(0);
++        if (window) {
++            dstY0 = (GLint)window->surface.height - dstY0;
++            dstY1 = (GLint)window->surface.height - dstY1;
++        }
++    }
+ 
+     if ((mask & GL_COLOR_BUFFER_BIT) &&
+         get_read_color_surface(&source_color, &source_color_format)) {
+@@ -4242,7 +4262,7 @@
+ 
+     for (GLsizei row = 0; row < height; ++row) {
+         GLint gl_y = y + row;
+-        GLint src_y = (GLint)read_surface->height - 1 - gl_y;
++        GLint src_y = read_surface_row(read_surface, gl_y);
+         if (src_y < 0 || src_y >= (GLint)read_surface->height) continue;
+ 
+         for (GLsizei col = 0; col < width; ++col) {
+@@ -4419,7 +4439,7 @@
+     } else {
+         uint16_t *Destination = (uint16_t *)pixels;
+         for (GLsizei Row = 0; Row < height; ++Row) {
+-            GLint SourceY = (GLint)Source->height - 1 - (y + Row);
++            GLint SourceY = read_surface_row(Source, y + Row);
+             for (GLsizei Column = 0; Column < width; ++Column) {
+                 uint16_t *Pixel = Destination +
+                     ((size_t)Row * (size_t)width + (size_t)Column) * 4u;
+@@ -4502,7 +4522,7 @@
+ 
+     for (GLsizei row = 0; row < height; ++row) {
+         GLint gl_y = y + row;
+-        GLint src_y = (GLint)read_surface->height - 1 - gl_y;
++        GLint src_y = read_surface_row(read_surface, gl_y);
+         if (src_y < 0 || src_y >= (GLint)read_surface->height) continue;
+ 
+         for (GLsizei col = 0; col < width; ++col) {
+--- a/src/core/gl_shader.cpp
++++ b/src/core/gl_shader.cpp
+@@ -3860,42 +3860,39 @@
+   float height = color ? (float)color->surface.height
+                        : (depth ? (float)depth->surface.height
+                                 : (float)g_gl_context->viewport.height);
+-  uint32_t word;
+-  memcpy(&word, &height, sizeof(word));
++  // RMG Wii U: gl_FragCoord.y = x + y * hardware y. Only the TV buffer is mirrored, texture targets are not.
++  const bool window = g_gl_context->bound_framebuffer == 0;
++  const float values[2] = {window ? height : 0.0f, window ? -1.0f : 1.0f};
++  uint32_t words[2];
++  memcpy(words, values, sizeof(words));
+   for (uint32_t i = 0; i < shader->uniformVarCount; ++i) {
+     const GX2UniformVar *uniform = &shader->uniformVars[i];
+     if (!is_private_fragment_uniform(uniform->name)) continue;
+ 
++    uint8_t *target = NULL;
++    uint32_t target_size = 0;
++    uint32_t offset = 0;
++    bool swap = true;
+     if (uniform->block >= 0) {
+       uint32_t index = (uint32_t)uniform->block;
+-      uint32_t byte_offset = uniform_var_block_byte_offset(*uniform);
+-      if (!prog->ps_blocks || index >= prog->ps_block_count ||
+-          !prog->ps_blocks[index].buffer ||
+-          byte_offset > prog->ps_blocks[index].size ||
+-          sizeof(word) > prog->ps_blocks[index].size - byte_offset) {
+-        continue;
+-      }
+-      uint32_t swapped = CPU_TO_GPU_32(word);
+-      memcpy((uint8_t *)prog->ps_blocks[index].buffer + byte_offset,
+-             &swapped, sizeof(swapped));
+-      DCFlushRange(prog->ps_blocks[index].buffer, prog->ps_blocks[index].size);
+-      continue;
++      if (!prog->ps_blocks || index >= prog->ps_block_count) continue;
++      target = (uint8_t *)prog->ps_blocks[index].buffer;
++      target_size = prog->ps_blocks[index].size;
++      offset = uniform_var_block_byte_offset(*uniform);
++    } else {
++      bool virtual_block = shader->mode == GX2_SHADER_MODE_UNIFORM_BLOCK;
++      target = prog->ps_direct_uniform_shadow;
++      target_size = prog->ps_direct_uniform_shadow_size;
++      offset = virtual_block ? (uint32_t)uniform->offset
++                             : (uint32_t)uniform->offset * (uint32_t)sizeof(uint32_t);
++      swap = virtual_block;
+     }
+-
+-    uint32_t offset = shader->mode == GX2_SHADER_MODE_UNIFORM_BLOCK
+-                          ? (uint32_t)uniform->offset
+-                          : (uint32_t)uniform->offset * sizeof(word);
+-    if (!prog->ps_direct_uniform_shadow ||
+-        offset > prog->ps_direct_uniform_shadow_size ||
+-        sizeof(word) > prog->ps_direct_uniform_shadow_size - offset) {
+-      continue;
++    if (!target || offset > target_size || sizeof(words) > target_size - offset) continue;
++    for (uint32_t w = 0; w < 2; ++w) {
++      uint32_t value = swap ? CPU_TO_GPU_32(words[w]) : words[w];
++      memcpy(target + offset + w * sizeof(value), &value, sizeof(value));
+     }
+-    uint32_t value = shader->mode == GX2_SHADER_MODE_UNIFORM_BLOCK
+-                         ? CPU_TO_GPU_32(word) : word;
+-    memcpy(prog->ps_direct_uniform_shadow + offset, &value, sizeof(value));
+   }
+-
+-
+ }
+ 
+ void gl_bind_shaders(void) {
+--- a/src/core/gx2gl_shader_compat.cpp
++++ b/src/core/gx2gl_shader_compat.cpp
+@@ -966,7 +966,7 @@
+          "uniform vec4 _gx2gl_frag_coord_height;\n"
+          "vec4 _gx2gl_fragment_coord() {\n"
+          "  vec4 coordinate = gl_FragCoord;\n"
+-         "  coordinate.y = _gx2gl_frag_coord_height.x - coordinate.y;\n"
++         "  coordinate.y = _gx2gl_frag_coord_height.x + _gx2gl_frag_coord_height.y * coordinate.y;\n"
+          "  return coordinate;\n"
+          "}\n"
+          "#define gl_FragCoord _gx2gl_fragment_coord()\n" +

@@ -84,6 +84,45 @@ if(GX2GL_PATCH_MARK6 EQUAL -1)
     endif()
 endif()
 
+# Seventh gx2gl patch (loose uniform block: word offsets, array stride, per draw copies).
+set(GX2GL_PATCH_FILE7 ${CMAKE_CURRENT_LIST_DIR}/../patches/gx2gl-loose-uniform-block.patch)
+file(READ ${GX2GL_SRC_ROOT}/src/core/gl_shader.cpp GX2GL_SHADER_TEXT7)
+string(FIND "${GX2GL_SHADER_TEXT7}" "RMG Wii U: GX2 reports the offset of a uniform block member" GX2GL_PATCH_MARK7)
+if(GX2GL_PATCH_MARK7 EQUAL -1)
+    execute_process(COMMAND patch -p1 --forward --batch -i ${GX2GL_PATCH_FILE7}
+        WORKING_DIRECTORY ${GX2GL_SRC_ROOT}
+        RESULT_VARIABLE GX2GL_PATCH_RC7 OUTPUT_VARIABLE GX2GL_PATCH_OUT7 ERROR_VARIABLE GX2GL_PATCH_ERR7)
+    if(NOT GX2GL_PATCH_RC7 EQUAL 0)
+        message(FATAL_ERROR "gx2gl patch ${GX2GL_PATCH_FILE7} failed: ${GX2GL_PATCH_OUT7} ${GX2GL_PATCH_ERR7}")
+    endif()
+endif()
+
+# Eighth gx2gl patch (texture render targets keep OpenGL's orientation), applied on top of the seventh.
+set(GX2GL_PATCH_FILE8 ${CMAKE_CURRENT_LIST_DIR}/../patches/gx2gl-render-target-orientation.patch)
+file(READ ${GX2GL_SRC_ROOT}/src/state/gl_state.cpp GX2GL_STATE_TEXT8)
+string(FIND "${GX2GL_STATE_TEXT8}" "RMG Wii U: render target orientation" GX2GL_PATCH_MARK8)
+if(GX2GL_PATCH_MARK8 EQUAL -1)
+    execute_process(COMMAND patch -p1 --forward --batch -i ${GX2GL_PATCH_FILE8}
+        WORKING_DIRECTORY ${GX2GL_SRC_ROOT}
+        RESULT_VARIABLE GX2GL_PATCH_RC8 OUTPUT_VARIABLE GX2GL_PATCH_OUT8 ERROR_VARIABLE GX2GL_PATCH_ERR8)
+    if(NOT GX2GL_PATCH_RC8 EQUAL 0)
+        message(FATAL_ERROR "gx2gl patch ${GX2GL_PATCH_FILE8} failed: ${GX2GL_PATCH_OUT8} ${GX2GL_PATCH_ERR8}")
+    endif()
+endif()
+
+# Ninth gx2gl patch (mip level 1 was written outside the mip buffer), applied on top of the eighth.
+set(GX2GL_PATCH_FILE9 ${CMAKE_CURRENT_LIST_DIR}/../patches/gx2gl-mip-level-one.patch)
+file(READ ${GX2GL_SRC_ROOT}/src/core/gl_texture.cpp GX2GL_TEXTURE_TEXT9)
+string(FIND "${GX2GL_TEXTURE_TEXT9}" "RMG Wii U: mipLevelOffset[0] is the distance of level 1" GX2GL_PATCH_MARK9)
+if(GX2GL_PATCH_MARK9 EQUAL -1)
+    execute_process(COMMAND patch -p1 --forward --batch -i ${GX2GL_PATCH_FILE9}
+        WORKING_DIRECTORY ${GX2GL_SRC_ROOT}
+        RESULT_VARIABLE GX2GL_PATCH_RC9 OUTPUT_VARIABLE GX2GL_PATCH_OUT9 ERROR_VARIABLE GX2GL_PATCH_ERR9)
+    if(NOT GX2GL_PATCH_RC9 EQUAL 0)
+        message(FATAL_ERROR "gx2gl patch ${GX2GL_PATCH_FILE9} failed: ${GX2GL_PATCH_OUT9} ${GX2GL_PATCH_ERR9}")
+    endif()
+endif()
+
 # ---- RSP HLE (mupen64plus-rsp-hle). Big-endian host: its memory.h maps S, S8, S16 to identity. ----
 set(RSP_HLE_ROOT ${WIIU_3RD}/mupen64plus-rsp-hle/src)
 set(RSP_HLE_SOURCES

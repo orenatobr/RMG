@@ -72,6 +72,9 @@ void CoreSettingsStore::applyVideoSettings() {
     const int factor = std::clamp(getInt(keys::kVideoResolution, 1), 1, 4);
     CoreSettingsSetValue("Video-GLideN64", "UseNativeResolutionFactor", factor);
     CoreSettingsSetValue("Video-General", "VerticalSync", getBool(keys::kVideoVsync, true));
+    // The accurate texture coordinate shaders sample black through gx2gl on this GPU, the fast ones work. Set on
+    // every launch so a config written by an older build cannot bring the black textures back.
+    CoreSettingsSetValue("Video-GLideN64", "EnableInaccurateTextureCoordinates", true);
     CoreSettingsSave();
 }
 

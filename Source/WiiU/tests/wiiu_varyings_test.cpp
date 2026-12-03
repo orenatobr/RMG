@@ -1,12 +1,10 @@
 // Host test for the Wii U exact-interface rewrite (glsl_WiiUVaryings.h). Build: clang++ -std=c++14 -I<GLSL dir> wiiu_varyings_test.cpp
-#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <vector>
 #include "glsl_WiiUVaryings.h"
 #include "wiiu_varyings_sources.inc"
-#include "wiiu_uniform_sources.inc"
 
 using namespace wiiu_varyings;
 
@@ -70,75 +68,6 @@ static void variantChecks()
 }
 
 
-// Uniform declaration sort (glsl_WiiUVaryings.h sortUniformDeclarations): same declarations, sorted by size class,
-// declared before use, idempotent, and a text without uniforms is unchanged.
-static std::vector<std::string> uniformDecls(const std::string & text)
-{
-	std::vector<std::string> out;
-	for (const std::string & line : splitLines(text)) {
-		size_t first = line.find_first_not_of(" \t");
-		if (first != std::string::npos && line.compare(first, 8, "uniform ") == 0) out.push_back(line);
-	}
-	return out;
-}
-
-static size_t firstLineContaining(const std::string & text, const std::string & needle)
-{
-	size_t lineNo = 0;
-	for (const std::string & line : splitLines(text)) {
-		if (line.find(needle) != std::string::npos) return lineNo;
-		++lineNo;
-	}
-	return std::string::npos;
-}
-
-static void checkSort(const char *name, const std::string & original)
-{
-	std::string sorted = original;
-	sortUniformDeclarations(sorted);
-	std::vector<std::string> before = uniformDecls(original), after = uniformDecls(sorted);
-	std::vector<std::string> a = before, b = after;
-	std::sort(a.begin(), a.end());
-	std::sort(b.begin(), b.end());
-	CHECK(a == b, "%s: declarations changed (lost or duplicated)", name);
-	int lastClass = -1;
-	for (const std::string & d : after) {
-		const int cls = uniformSizeClass(d);
-		CHECK(cls >= lastClass, "%s: size classes not ordered at %s", name, d.c_str());
-		lastClass = cls;
-	}
-	std::string twice = sorted;
-	sortUniformDeclarations(twice);
-	CHECK(twice == sorted, "%s: not idempotent", name);
-	// every uniform is declared before the first line of main() that uses it
-	const size_t mainAt = firstLineContaining(sorted, "void main");
-	for (const std::string & d : after) {
-		const size_t at = d.find_last_of(" ");
-		std::string name2 = d.substr(at + 1, d.find(';') - at - 1);
-		const size_t declAt = firstLineContaining(sorted, d);
-		CHECK(declAt < mainAt, "%s: %s declared after main", name, name2.c_str());
-	}
-	std::printf("  %s: %zu uniform declarations, sorted, declared before main\n", name, after.size());
-	// text without uniforms is untouched
-	std::string plain = "void main()\n{\n  gl_Position = vec4(0.0);\n}\n";
-	std::string plain2 = plain;
-	sortUniformDeclarations(plain2);
-	CHECK(plain2 == plain, "%s: text without uniforms changed", name);
-}
-
-static int uniformChecks()
-{
-	checkSort("program 39 VS", kProg39VS);
-	checkSort("program 39 FS", kProg39FS);
-	checkSort("rect VS (program 11 style)", kRectVS);
-	// the rect VS must now declare uRectColor before uVertexOffset (the order that delivers the colour)
-	std::string rect = kRectVS;
-	sortUniformDeclarations(rect);
-	CHECK(firstLineContaining(rect, "uRectColor") < firstLineContaining(rect, "uVertexOffset"),
-	      "rect VS: uRectColor not before uVertexOffset after the sort");
-	return failures;
-}
-
 int main()
 {
 	variantChecks();
@@ -183,37 +112,6 @@ int main()
 			std::printf("  vertex OUT %zu, fragment IN %zu\n", vOut.size(), fIn.size());
 		}
 	}
-	// conditional declarations stay in place; a multi-line declaration is left untouched
-	{
-		const std::string cond = "uniform lowp vec2 uA;\n#ifdef FOO\nuniform lowp vec4 uB;\n#endif\nuniform lowp vec4 uC;\nvoid main()\n{\n}\n";
-		std::string s = cond;
-		sortUniformDeclarations(s);
-		const size_t bAt = s.find("uB;"), ifAt = s.find("#ifdef FOO"), endAt = s.find("#endif");
-		CHECK(bAt > ifAt && bAt < endAt, "conditional uniform moved out of its #ifdef");
-		CHECK(s.find("uC;") < s.find("uA;"), "unconditional uniforms not sorted (vec4 before vec2)");
-		std::printf("  conditional declaration: stays inside #ifdef; top-level sorted\n");
-		const std::string multi = "uniform lowp vec2 uA;\nuniform lowp\n  vec4 uM;\nuniform lowp vec4 uC;\nvoid main()\n{\n}\n";
-		std::string m = multi;
-		sortUniformDeclarations(m);
-		CHECK(m.find("uM;") != std::string::npos && m.find("vec4 uM;") != std::string::npos, "multi-line declaration damaged");
-		CHECK(m.find("lowp\n  vec4 uM;") != std::string::npos, "multi-line declaration split or joined");
-		std::printf("  multi-line declaration: left untouched\n");
-	}
-	// comments and strings do not count as braces, #if blocks or declarations
-	{
-		const std::string src = "#define X 1\n// { not a brace\n/* uniform lowp vec4 uFake; */\nuniform lowp vec2 uA;\nconst char *s = \"}{\";\n#if 1\n#endif\nuniform lowp vec4 uC; // trailing { comment\n/*\n uniform lowp vec4 uBlock;\n*/\nvoid main()\n{\n}\n";
-		std::string s = src;
-		sortUniformDeclarations(s);
-		CHECK(s.find("uFake") != std::string::npos && s.find("uBlock") != std::string::npos, "declaration inside a comment was damaged");
-		CHECK(s.find("uC;") < s.find("uA;"), "vec4 not hoisted before vec2 with comments and strings present");
-		CHECK(s.find("void main") > s.find("uA;"), "declarations not before main");
-		const std::string braceInString = "uniform lowp vec2 uA;\nconst char *s = \"{\";\nuniform lowp vec4 uC;\nvoid main()\n{\n}\n";
-		std::string b = braceInString;
-		sortUniformDeclarations(b);
-		CHECK(b.find("uC;") < b.find("uA;"), "a brace inside a string changed the declaration scope");
-		std::printf("  comments and strings: declarations and braces read correctly\n");
-	}
-	uniformChecks();
 	std::printf("%s (%d failures)\n", failures == 0 ? "PASS" : "FAIL", failures);
 	return failures == 0 ? 0 : 1;
 }

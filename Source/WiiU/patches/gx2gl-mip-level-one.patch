@@ -1,0 +1,40 @@
+# RMG Wii U: address of mip level 1.
+# GX2 stores in mipLevelOffset[0] the distance of level 1 from the base image. gx2gl added it to the mip buffer, so
+# uploading (or rendering to) level 1 wrote past the end of that buffer and corrupted the heap.
+# Marker: RMG Wii U: mipLevelOffset[0] is the distance of level 1
+--- a/src/core/gl_texture.cpp
++++ b/src/core/gl_texture.cpp
+@@ -1687,8 +1687,10 @@
+   if (!texture->surface.mipmaps) {
+     return NULL;
+   }
++  /* RMG Wii U: mipLevelOffset[0] is the distance of level 1 from the base image, level 1 itself starts the mip
++   * buffer. The other entries are offsets into the mip buffer. */
+   return (uint8_t *)texture->surface.mipmaps +
+-         texture->surface.mipLevelOffset[level - 1];
++         (level == 1 ? 0u : texture->surface.mipLevelOffset[level - 1]);
+ }
+ 
+ static uint8_t *get_texture_level_ptr(const GLTexture *tex, uint32_t level) {
+--- a/src/core/gl_framebuffer.cpp
++++ b/src/core/gl_framebuffer.cpp
+@@ -646,7 +646,7 @@
+                      ? (uint8_t *)source->image
+                      : (source->mipmaps
+                             ? (uint8_t *)source->mipmaps +
+-                                  source->mipLevelOffset[attachment->level - 1]
++                                  (attachment->level == 1 ? 0u : source->mipLevelOffset[attachment->level - 1])
+                             : NULL);
+     if (!level_base) return false;
+ 
+--- a/src/state/gl_state.cpp
++++ b/src/state/gl_state.cpp
+@@ -503,7 +503,7 @@
+                    ? (uint8_t *)source->image
+                    : (source->mipmaps
+                           ? (uint8_t *)source->mipmaps +
+-                                source->mipLevelOffset[level - 1]
++                                (level == 1 ? 0u : source->mipLevelOffset[level - 1])
+                           : NULL);
+   if (!level_base) return false;
+ 
