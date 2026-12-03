@@ -20,10 +20,12 @@ Known limitations in short: the port runs the interpreter only (no dynarec), the
 uniform declaration order is a workaround for a gx2gl uniform-block issue, `glTexStorage2D` crashes under Cemu, and the
 Wii U depth-write default is pending device verification. Developer probes are opt-in (`RMG_WIIU_PROBES`).
 
-Verification status: the UI screens, the boot of the games, the endian conversions (369 golden cases) and the shader
-interface and uniform ordering host tests are verified. A recognisable game picture has not yet been observed under
-Cemu with the uniform ordering workaround, and performance on a real console is unverified (interpreter only).
-Treat the builds as a development preview.
+**Games do not show a picture yet. Treat the builds as a development preview, not as a usable emulator.**
+
+Verified: the front-end menu renders under Cemu 2.6, ROMs load and the emulation advances, and the endian conversion
+(369 golden cases), shader interface and uniform ordering host tests pass. Not working: game video (see the table in
+the [Wii U port notes](Source/WiiU/README.md#verification-results)). Not verified: audio and input in a game, and
+anything on a real console, including performance (interpreter only).
 
 ## Releases
 
