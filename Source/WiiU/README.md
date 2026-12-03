@@ -25,8 +25,11 @@ Default build from a clean checkout, Cemu 2.6 on macOS, window captures, a scrip
 | Jet Force Gemini, 270 s | Title menu, file select and the game label keyboard |
 | Conker's Bad Fur Day, 330 s | Introduction up to the street in front of the pub |
 
+The in-game menu (Select button) opens over the frozen game frame. A state saved from it in one session of
+Banjo-Kazooie was shown as used and loaded in the next session, and the game continued from that moment.
+
 Save files appeared with the types of the ROM database (EEPROM for the two Banjo games, flash RAM for Majora's Mask
-and Pokemon Stadium 2). Loading one back was not tested. The audio of 34 s of Banjo-Kazooie, captured as the game
+and Pokemon Stadium 2). Loading progress that a game saved to its cartridge was not tested. The audio of 34 s of Banjo-Kazooie, captured as the game
 hands it to the audio plugin, shows clean music and effects in a spectrogram; it has not been listened to on a
 console. No game has been played through. Frame rates in Cemu varied from about 2 to 60 FPS with the scene and the
 load of the host machine.
