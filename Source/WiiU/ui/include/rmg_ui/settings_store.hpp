@@ -12,6 +12,7 @@ inline constexpr const char *kVideoAspect = "video.aspect";            // "4:3",
 inline constexpr const char *kVideoBilinear = "video.bilinear";        // bool.
 inline constexpr const char *kVideoResolution = "video.resolution";    // int, 1 to 4 (internal multiplier).
 inline constexpr const char *kVideoVsync = "video.vsync";              // bool.
+inline constexpr const char *kVideoAccurateTextures = "video.accurate_textures";  // bool.
 inline constexpr const char *kAudioVolume = "audio.volume";            // int, 0 to 100.
 inline constexpr const char *kAudioMute = "audio.mute";                // bool.
 inline constexpr const char *kMenuAccent = "menu.accent";              // int, AccentTheme index.
