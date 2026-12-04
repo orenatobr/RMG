@@ -123,6 +123,19 @@ if(GX2GL_PATCH_MARK9 EQUAL -1)
     endif()
 endif()
 
+# Tenth gx2gl patch (color blits from a texture attachment were skipped), applied on top of the ninth.
+set(GX2GL_PATCH_FILE10 ${CMAKE_CURRENT_LIST_DIR}/../patches/gx2gl-color-blit-read-surface.patch)
+file(READ ${GX2GL_SRC_ROOT}/src/core/gl_framebuffer.cpp GX2GL_FRAMEBUFFER_TEXT10)
+string(FIND "${GX2GL_FRAMEBUFFER_TEXT10}" "RMG Wii U: publish the format only with a usable view" GX2GL_PATCH_MARK10)
+if(GX2GL_PATCH_MARK10 EQUAL -1)
+    execute_process(COMMAND patch -p1 --forward --batch -i ${GX2GL_PATCH_FILE10}
+        WORKING_DIRECTORY ${GX2GL_SRC_ROOT}
+        RESULT_VARIABLE GX2GL_PATCH_RC10 OUTPUT_VARIABLE GX2GL_PATCH_OUT10 ERROR_VARIABLE GX2GL_PATCH_ERR10)
+    if(NOT GX2GL_PATCH_RC10 EQUAL 0)
+        message(FATAL_ERROR "gx2gl patch ${GX2GL_PATCH_FILE10} failed: ${GX2GL_PATCH_OUT10} ${GX2GL_PATCH_ERR10}")
+    endif()
+endif()
+
 # ---- RSP HLE (mupen64plus-rsp-hle). Big-endian host: its memory.h maps S, S8, S16 to identity. ----
 set(RSP_HLE_ROOT ${WIIU_3RD}/mupen64plus-rsp-hle/src)
 set(RSP_HLE_SOURCES

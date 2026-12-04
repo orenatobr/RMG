@@ -114,6 +114,7 @@ decide whether games show a picture:
 | `gx2gl-loose-uniform-block.patch` | Uniform offsets are 32 bit words and were used as bytes, so only the first uniform of a shader got its value. Also the array stride, and a copy of the uniforms per draw. |
 | `gx2gl-render-target-orientation.patch` | A texture that had been rendered to sampled upside down. |
 | `gx2gl-mip-level-one.patch` | Mip level 1 was written past the end of the mip buffer, which corrupted the heap and crashed after a few minutes. |
+| `gx2gl-color-blit-read-surface.patch` | Under Cemu, color blits from a texture were skipped, and an uninitialized surface then raised `GL_INVALID_OPERATION` at random. The cause of the skip is suspected to be the emulator's recompiler. |
 
 ## GL grid test
 

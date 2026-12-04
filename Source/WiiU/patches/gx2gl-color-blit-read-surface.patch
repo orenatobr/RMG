@@ -1,0 +1,78 @@
+# RMG Wii U: color blits from a texture attachment.
+# Under Cemu 2.6 every sampled frame showed color blits whose read surface could not be viewed: the mip level test of
+# build_texture_attachment_read_surface, saved across two calls, was seen to take the wrong branch (suspected
+# recompiler handling of the condition register). The blit was skipped, and because the format had already been
+# published, the uninitialized source surface was then read, raising GL_INVALID_OPERATION at random.
+# Marker: RMG Wii U: publish the format only with a usable view
+--- a/src/core/gl_framebuffer.cpp
++++ b/src/core/gl_framebuffer.cpp
+@@ -638,16 +638,19 @@
+         return false;
+     }
+ 
+-    depth = texture_level_depth_for_attachment(attachment, source);
+-    slice = attachment_view_slice(attachment);
+-    if (depth == 0 || slice >= depth) return false;
+-
++    /* RMG Wii U: computed before the calls below. After them the level test was seen to take the wrong branch in
++       Cemu 2.6 (suspected recompiler handling of the saved condition register). */
+     level_base = attachment->level == 0
+                      ? (uint8_t *)source->image
+                      : (source->mipmaps
+                             ? (uint8_t *)source->mipmaps +
+                                   (attachment->level == 1 ? 0u : source->mipLevelOffset[attachment->level - 1])
+                             : NULL);
++
++    depth = texture_level_depth_for_attachment(attachment, source);
++    slice = attachment_view_slice(attachment);
++    if (depth == 0 || slice >= depth) return false;
++
+     if (!level_base) return false;
+ 
+     memset(&level_surface, 0, sizeof(level_surface));
+@@ -2833,10 +2836,15 @@
+     }
+ 
+     (void)get_read_color_buffer();
+-    *internal_format = attachment_internal_format(
++    /* RMG Wii U: publish the format only with a usable view, callers read both. */
++    GLint format = attachment_internal_format(
+         &g_framebuffers[framebuffer].color_attachments[attachment_index]);
+-    return *internal_format != 0 && attachment_surface_view(
+-        &g_framebuffers[framebuffer].color_attachments[attachment_index], view);
++    if (format == 0 || !attachment_surface_view(
++            &g_framebuffers[framebuffer].color_attachments[attachment_index], view)) {
++        return false;
++    }
++    *internal_format = format;
++    return true;
+ }
+ 
+ static bool get_draw_color_surface(uint32_t draw_buffer,
+@@ -2869,10 +2877,15 @@
+         return false;
+     }
+ 
+-    *internal_format = attachment_internal_format(
++    /* RMG Wii U: publish the format only with a usable view, callers read both. */
++    GLint format = attachment_internal_format(
+         &g_framebuffers[framebuffer].color_attachments[attachment_index]);
+-    return *internal_format != 0 && attachment_surface_view(
+-        &g_framebuffers[framebuffer].color_attachments[attachment_index], view);
++    if (format == 0 || !attachment_surface_view(
++            &g_framebuffers[framebuffer].color_attachments[attachment_index], view)) {
++        return false;
++    }
++    *internal_format = format;
++    return true;
+ }
+ 
+ static GX2Surface *get_draw_color_storage(uint32_t draw_buffer,
+@@ -3437,6 +3450,7 @@
+     bool copy_stencil = false;
+     bool color_blit_completed = false;
+ 
++    memset(&source_color, 0, sizeof(source_color));
+     if (!g_gl_context) return;
+     if (filter != GL_NEAREST && filter != GL_LINEAR) {
+         _gl_set_error(GL_INVALID_ENUM);
