@@ -125,6 +125,10 @@ class SettingsScreen final : public Screen {
                                                   }));
                 place(std::make_unique<OptionRow>("VSync", OnOff(), s.getBool(settings_keys::kVideoVsync, true) ? 1 : 0,
                                                   [&app](int i) { app.settings().setBool(settings_keys::kVideoVsync, i == 1); }));
+                // Off selects GLideN64's fast shaders, a fallback while the console itself is untested.
+                place(std::make_unique<OptionRow>(
+                    "Accurate textures", OnOff(), s.getBool(settings_keys::kVideoAccurateTextures, true) ? 1 : 0,
+                    [&app](int i) { app.settings().setBool(settings_keys::kVideoAccurateTextures, i == 1); }));
                 break;
             }
             case 1: {

@@ -35,6 +35,12 @@ hands it to the audio plugin, shows clean music and effects in a spectrogram; it
 console. No game has been played through. Frame rates in Cemu varied from about 2 to 60 FPS with the scene and the
 load of the host machine.
 
+The table above was recorded with the fast texture shaders. With the accurate shaders as the default, each of the six
+games ran again for 270 s, with Start pressed by script, and Banjo-Kazooie for 150 s with the bilinear filter off:
+no crash and no shader that Cemu failed to compile. The captures reached the Banjo-Kazooie file select, the Banjo-Tooie
+file select, the Conker introduction, the Jet Force Gemini file select, the Majora's Mask name entry and the Pokemon
+Stadium 2 Game Pak check.
+
 ## How the pieces fit
 
 | Piece | Where | Notes |
@@ -75,8 +81,11 @@ The Cemu virtual SD card (`~/Library/Application Support/Cemu/sdcard`) maps to `
 
 * The interpreter only: the core runs without a dynarec on Wii U, and the threaded video wrapper is forced off
   (`DisplayWindowMupen64plus`), so GLideN64 draws on the emulation thread.
-* **Texture coordinates: fast path forced.** GLideN64's accurate texture coordinate shaders sample black through gx2gl
-  on this GPU, so the app sets `EnableInaccurateTextureCoordinates` before every game. The cause is not established.
+* **Accurate textures are the default.** Settings, Video, "Accurate textures" switches to GLideN64's fast shaders, a
+  fallback while the console is untested. Cemu cannot compile GLideN64's anisotropy branch (screen derivatives inside a
+  conditional), and textured surfaces drawn by such a shader go missing, so on Wii U the branch is only emitted when
+  anisotropy is requested. The app never requests it: exposing anisotropy in the menu would bring the failure back
+  under Cemu.
 * **Framebuffer emulation is forced on** (without it the Banjo-Tooie world renders white). It costs speed.
 * **gx2gl ignores some state.** gx2gl does not map `noperspective`, `flat`, `smooth` or `centroid` to the interpolation
   registers (its compat layer strips them), and it honours cull only through the GX2 cull-only control, so GLideN64 relies

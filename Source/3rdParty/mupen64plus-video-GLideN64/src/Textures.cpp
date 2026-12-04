@@ -1677,7 +1677,8 @@ void TextureCache::_loadAccurate(u32 _tile, CachedTexture *_pTexture)
 			u32 mipRatioT = gDP.tiles[gSP.texture.tile + mipLevel + 1].shiftt + 5u;
 			if (mipRatioT >= 16) mipRatioT -= 16u;
 			const u32 tileSizePacked = texDataOffset | (tmptex.width << 16) | (mipRatioT << 24) | (mipRatioS << 28);
-			m_tempTextureHolder[mipLevel] = tileSizePacked;
+			// RMG Wii U: the shader reads this header texel as RGBA8 bytes in little endian order.
+			m_tempTextureHolder[mipLevel] = le32_to_host(tileSizePacked);
 
 			getLoadParams(tmptex.format, tmptex.size);
 			_getTextureDestData(tmptex, &m_tempTextureHolder[texDataOffset], glInternalFormat, GetTexel, &line);

@@ -72,9 +72,10 @@ void CoreSettingsStore::applyVideoSettings() {
     // Without framebuffer emulation whole scenes are missing (the Banjo-Tooie world is white). Set on every launch
     // because older builds saved it off and the menu has no switch for it.
     CoreSettingsSetValue("Video-GLideN64", "EnableFBEmulation", true);
-    // The accurate texture coordinate shaders sample black through gx2gl on this GPU, the fast ones work. Set on
-    // every launch so a config written by an older build cannot bring the black textures back.
-    CoreSettingsSetValue("Video-GLideN64", "EnableInaccurateTextureCoordinates", true);
+    // The accurate texture shaders are the default, as upstream. Set on every launch so a config written by an older
+    // build, which forced the fast ones, cannot override the menu.
+    CoreSettingsSetValue("Video-GLideN64", "EnableInaccurateTextureCoordinates",
+                         !getBool(keys::kVideoAccurateTextures, true));
     CoreSettingsSave();
 }
 
