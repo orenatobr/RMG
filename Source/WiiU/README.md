@@ -35,6 +35,12 @@ hands it to the audio plugin, shows clean music and effects in a spectrogram; it
 console. No game has been played through. Frame rates in Cemu varied from about 2 to 60 FPS with the scene and the
 load of the host machine.
 
+The table above was recorded with the fast texture shaders. With the accurate shaders as the default, each of the six
+games ran again for 270 s, with Start pressed by script, and Banjo-Kazooie for 150 s with the bilinear filter off:
+no crash and no shader that Cemu failed to compile. The captures reached the Banjo-Kazooie file select, the Banjo-Tooie
+file select, the Conker introduction, the Jet Force Gemini file select, the Majora's Mask name entry and the Pokemon
+Stadium 2 Game Pak check.
+
 ## How the pieces fit
 
 | Piece | Where | Notes |
