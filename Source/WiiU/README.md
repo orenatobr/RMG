@@ -41,6 +41,10 @@ no crash and no shader that Cemu failed to compile. The captures reached the Ban
 file select, the Conker introduction, the Jet Force Gemini file select, the Majora's Mask name entry and the Pokemon
 Stadium 2 Game Pak check.
 
+The same runs were repeated on a clean build with `gx2gl-color-blit-read-surface.patch`: no crash, no shader that failed
+to compile, and no OpenGL error in any of the frames the application samples (before the patch, some frames reported
+`GL_INVALID_OPERATION`).
+
 ## How the pieces fit
 
 | Piece | Where | Notes |
