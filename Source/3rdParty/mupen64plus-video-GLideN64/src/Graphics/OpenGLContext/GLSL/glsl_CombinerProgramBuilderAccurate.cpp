@@ -460,7 +460,16 @@ public:
 					"  {																\\\n"
 					"    TEX_NEAREST(name, tex, tcData);								\\\n"
 					"  }																\\\n"
+					;
+#ifdef __WIIU__
+				// RMG Wii U: Cemu cannot compile a shader with the anisotropy branch (screen derivatives inside a
+				// conditional), so it is only emitted when anisotropy is requested.
+				if (config.texture.anisotropy > 1)
+#endif
+				shaderPart +=
 					"    else if (uMaxAnisotropy > 1) TEX_FILTER_ANISO(name, tex, coord, tscale, engine)	\\\n"
+					;
+				shaderPart +=
 					"    else TEX_FILTER(name, tex, tcData);			 				\\\n"
 					"  }																\\\n"
 					"  if (fbMonochrome == 1) name = vec4(name.r);						\\\n"
@@ -1018,29 +1027,36 @@ public:
 			// whether or not N64 LOD emulation is enabled, so AF still supersamples the
 			// base reads when mip-mapping is off. When LOD is on we additionally bias the
 			// LOD toward the minor footprint axis (sharper mip).
-			m_part +=
-				"  if (uMaxAnisotropy > 1) {										\n"
-				"    highp vec2 afRawDx = dFdx(vLodTexCoord);						\n"
-				"    highp vec2 afRawDy = dFdy(vLodTexCoord);						\n"
-				"    highp vec2 afDx0 = afRawDx * uShiftScale[0] * uHDRatio[0];		\n"
-				"    highp vec2 afDy0 = afRawDy * uShiftScale[0] * uHDRatio[0];		\n"
-				"    highp float afPx2 = dot(afDx0, afDx0);							\n"
-				"    highp float afPy2 = dot(afDy0, afDy0);							\n"
-				"    highp vec2 afMajorCoord; highp float afMax2; highp float afMin2;\n"
-				"    if (afPx2 >= afPy2) { afMajorCoord = afRawDx; afMax2 = afPx2; afMin2 = afPy2; }	\n"
-				"    else                { afMajorCoord = afRawDy; afMax2 = afPy2; afMin2 = afPx2; }	\n"
-				"    mediump float afRatio = clamp(sqrt(afMax2 / max(afMin2, 1e-6)), 1.0, float(uMaxAnisotropy));	\n"
-				"    afTaps = int(ceil(afRatio - 0.001));							\n"
-				"    afMajor0 = afMajorCoord * uShiftScale[0] * uHDRatio[0];		\n"
-				"    afMajor1 = afMajorCoord * uShiftScale[1] * uHDRatio[1];		\n"
-				;
-			if (config.generalEmulation.enableLOD != 0)
+#ifdef __WIIU__
+				// RMG Wii U: the same branch as in READ_TEX. It is dead code without anisotropy (uMaxAnisotropy
+				// follows this setting) and Cemu cannot compile it.
+				if (config.texture.anisotropy > 1)
+#endif
+				{
 				m_part +=
-				"    lod = lod / afRatio;											\n"
-				;
-			m_part +=
-				"  }																\n"
-				;
+					"  if (uMaxAnisotropy > 1) {										\n"
+					"    highp vec2 afRawDx = dFdx(vLodTexCoord);						\n"
+					"    highp vec2 afRawDy = dFdy(vLodTexCoord);						\n"
+					"    highp vec2 afDx0 = afRawDx * uShiftScale[0] * uHDRatio[0];		\n"
+					"    highp vec2 afDy0 = afRawDy * uShiftScale[0] * uHDRatio[0];		\n"
+					"    highp float afPx2 = dot(afDx0, afDx0);							\n"
+					"    highp float afPy2 = dot(afDy0, afDy0);							\n"
+					"    highp vec2 afMajorCoord; highp float afMax2; highp float afMin2;\n"
+					"    if (afPx2 >= afPy2) { afMajorCoord = afRawDx; afMax2 = afPx2; afMin2 = afPy2; }	\n"
+					"    else                { afMajorCoord = afRawDy; afMax2 = afPy2; afMin2 = afPx2; }	\n"
+					"    mediump float afRatio = clamp(sqrt(afMax2 / max(afMin2, 1e-6)), 1.0, float(uMaxAnisotropy));	\n"
+					"    afTaps = int(ceil(afRatio - 0.001));							\n"
+					"    afMajor0 = afMajorCoord * uShiftScale[0] * uHDRatio[0];		\n"
+					"    afMajor1 = afMajorCoord * uShiftScale[1] * uHDRatio[1];		\n"
+					;
+				if (config.generalEmulation.enableLOD != 0)
+					m_part +=
+					"    lod = lod / afRatio;											\n"
+					;
+				m_part +=
+					"  }																\n"
+					;
+				}
 			m_part +=
 				"  lowp int max_tile = min(uTextureDetail != 2 ? 7 : 6, uMaxTile);		\n"
 				"  mediump float min_lod = uTextureDetail != 0 ? uMinLod : 1.0;			\n"
